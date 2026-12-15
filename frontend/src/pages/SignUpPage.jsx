@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Loader, ShoppingBag, Store } from "lucide-react";
 import { useUserStore } from "../stores/useUserStore";
 import AuthLayout from "../components/AuthLayout";
+import GoogleLogin from "../components/GoogleLogin";
 
 const fields = [
 	{ id: "name", label: "Full name", type: "text", autoComplete: "name", placeholder: "John Doe" },
@@ -116,6 +117,7 @@ const SignUpPage = () => {
 					)}
 				</button>
 			</form>
+			<GoogleLogin />
 		</AuthLayout>
 	);
 };

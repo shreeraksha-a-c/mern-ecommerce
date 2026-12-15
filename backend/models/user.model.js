@@ -3,6 +3,11 @@ import bcrypt from "bcryptjs";
 
 const userSchema = new mongoose.Schema(
 	{
+		googleId: {
+			type: String,
+			unique: true,
+			sparse: true,
+		},
 		name: {
 			type: String,
 			required: [true, "Name is required"],

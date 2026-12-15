@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Loader } from "lucide-react";
 import { useUserStore } from "../stores/useUserStore";
 import AuthLayout from "../components/AuthLayout";
+import GoogleLogin from "../components/GoogleLogin";
 
 const LoginPage = () => {
 	const [email, setEmail] = useState("");
@@ -72,6 +73,7 @@ const LoginPage = () => {
 					)}
 				</button>
 			</form>
+			<GoogleLogin />
 		</AuthLayout>
 	);
 };

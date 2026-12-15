@@ -234,3 +234,162 @@ export const changePassword = async (req, res) => {
 		res.status(500).json({ message: "Server error", error: error.message });
 	}
 };
+
+
+export const googleStart = async (req, res) => {
+    const { randomBytes, createHash } =
+        await import("node:crypto");
+
+    if (
+        !process.env.GOOGLE_CLIENT_ID ||
+        !process.env.GOOGLE_CLIENT_SECRET ||
+        !process.env.GOOGLE_REDIRECT_URI
+    ) {
+        return res.status(503).send(
+            "Google login is not configured"
+        );
+    }
+
+    const state = randomBytes(32).toString("hex");
+    const verifier = randomBytes(32).toString("base64url");
+
+    res.cookie(
+        "googleFlow",
+        JSON.stringify({ state, verifier }),
+        {
+            httpOnly: true,
+            sameSite: "lax",
+            secure: process.env.NODE_ENV === "production",
+            maxAge: 600000,
+        }
+    );
+
+    const params = new URLSearchParams({
+        client_id: process.env.GOOGLE_CLIENT_ID,
+        redirect_uri: process.env.GOOGLE_REDIRECT_URI,
+        response_type: "code",
+        scope: "openid email profile",
+        state,
+        code_challenge: createHash("sha256")
+            .update(verifier)
+            .digest("base64url"),
+        code_challenge_method: "S256",
+        prompt: "select_account",
+    });
+
+    res.redirect(
+        "https://accounts.google.com/o/oauth2/v2/auth?" +
+        params.toString()
+    );
+};
+
+
+export const googleCallback = async (req, res) => {
+    const frontend =
+        process.env.FRONTEND_URL || "http://localhost:5173";
+
+    try {
+        const flow = JSON.parse(
+            req.cookies.googleFlow || "{}"
+        );
+
+        res.clearCookie("googleFlow");
+
+        if (
+            !flow.state ||
+            flow.state !== req.query.state ||
+            typeof req.query.code !== "string"
+        ) {
+            throw new Error("Invalid OAuth state");
+        }
+
+        const tokenResponse = await fetch(
+            "https://oauth2.googleapis.com/token",
+            {
+                method: "POST",
+                body: new URLSearchParams({
+                    code: req.query.code,
+                    client_id: process.env.GOOGLE_CLIENT_ID,
+                    client_secret:
+                        process.env.GOOGLE_CLIENT_SECRET,
+                    redirect_uri:
+                        process.env.GOOGLE_REDIRECT_URI,
+                    grant_type: "authorization_code",
+                    code_verifier: flow.verifier,
+                }),
+                signal: AbortSignal.timeout(10000),
+            }
+        );
+
+        if (!tokenResponse.ok) {
+            throw new Error("Token exchange failed");
+        }
+
+        const { access_token } = await tokenResponse.json();
+
+        const profileResponse = await fetch(
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            {
+                headers: {
+                    Authorization: `Bearer ${access_token}`,
+                },
+                signal: AbortSignal.timeout(10000),
+            }
+        );
+
+        if (!profileResponse.ok) {
+            throw new Error("Google profile failed");
+        }
+
+        const googleUser = await profileResponse.json();
+
+        if (
+            !googleUser.email_verified ||
+            !googleUser.sub ||
+            !googleUser.email
+        ) {
+            throw new Error("Unverified Google account");
+        }
+
+        let user = await User.findOne({
+            googleId: googleUser.sub,
+        });
+
+        if (!user) {
+            const existingUser = await User.findOne({
+                email: googleUser.email.toLowerCase(),
+            });
+
+            if (existingUser) {
+                return res.redirect(
+                    frontend + "/login?google=existing"
+                );
+            }
+
+            const { randomBytes } =
+                await import("node:crypto");
+
+            user = await User.create({
+                googleId: googleUser.sub,
+                name: googleUser.name || googleUser.email,
+                email: googleUser.email.toLowerCase(),
+                password: randomBytes(32).toString("hex"),
+                role: "customer",
+            });
+        }
+
+        // Reuse existing authentication functions
+        const { accessToken, refreshToken } =
+            generateTokens(user._id);
+
+        await storeRefreshToken(user._id, refreshToken);
+
+        setCookies(res, accessToken, refreshToken);
+
+        res.redirect(frontend + "/");
+    } catch (error) {
+        console.log("Google authentication failed:", error.message);
+
+        res.redirect(frontend + "/login?google=failed");
+    }
+};
