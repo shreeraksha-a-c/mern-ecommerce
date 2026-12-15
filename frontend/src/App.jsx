@@ -20,6 +20,7 @@ import VendorPage from "./pages/VendorPage";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import LoadingSpinner from "./components/LoadingSpinner";
+import PriceAlerts from "./components/PriceAlerts";
 
 import { useUserStore } from "./stores/useUserStore";
 import { useCartStore } from "./stores/useCartStore";
@@ -53,6 +54,8 @@ function App() {
 	return (
 		<div className='flex min-h-screen flex-col'>
 			<Navbar />
+			{/* Cart price-change monitoring */}
+        	<PriceAlerts userId={user?._id} />
 			<main className='flex-1'>
 				<Routes>
 					{/* Public Routes */}

@@ -78,3 +78,33 @@ export const updateQuantity = async (req, res) => {
 		res.status(500).json({ message: "Server error", error: error.message });
 	}
 };
+
+
+// CART PRICE-CHANGE ALERTS
+export const getCartPrices = async (req, res) => {
+    try {
+        const productIds = req.user.cartItems.map(
+            item => item.product ?? item
+        );
+
+        const products = await Product.find({
+            _id: { $in: productIds }
+        })
+            .select("name price")
+            .lean();
+
+        res.set("Cache-Control", "no-store");
+
+        res.status(200).json(products);
+
+    } catch (error) {
+        console.log(
+            "Error in getCartPrices:",
+            error.message
+        );
+
+        res.status(500).json({
+            message: "Unable to fetch cart prices"
+        });
+    }
+};
