@@ -22,6 +22,10 @@ const PurchaseSuccessPage = () => {
 				clearCart();
 			} catch (error) {
 				console.log(error);
+				setError(
+					error.response?.data?.message ||
+						"We couldn't confirm your order. If you were charged, please contact support."
+				);
 			} finally {
 				setIsProcessing(false);
 			}

@@ -22,7 +22,7 @@ const statuses = ["all", "processing", "shipped", "delivered", "cancelled", "ref
 
 const OrdersTab = () => {
 	const { allOrders, fetchAllOrders, updateOrderStatus, refundOrder, loading } = useOrderStore();
-	const { formatPrice } = useCurrencyStore();
+	const { formatPrice, formatDate } = useCurrencyStore();
 	const [statusFilter, setStatusFilter] = useState("all");
 	const [searchQuery, setSearchQuery] = useState("");
 
@@ -149,7 +149,7 @@ const OrdersTab = () => {
 									</button>
 									<p className='text-xs text-gray-500 flex items-center gap-1 mt-0.5'>
 										<Calendar size={12} />
-										{new Date(order.createdAt).toLocaleDateString()}
+										{formatDate(order.createdAt)}
 									</p>
 								</td>
 								<td className='px-5 py-4 whitespace-nowrap'>

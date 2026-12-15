@@ -18,7 +18,7 @@ import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-
 import { useUserStore } from "../stores/useUserStore";
 import { useCartStore } from "../stores/useCartStore";
 import { useWishlistStore } from "../stores/useWishlistStore";
-import { useCurrencyStore, CURRENCIES } from "../stores/useCurrencyStore";
+import { useCurrencyStore, CURRENCIES, COUNTRIES } from "../stores/useCurrencyStore";
 //import { categories } from "../lib/categories";
 import { useCategoryStore } from "../stores/useCategoryStore";
 
@@ -95,7 +95,7 @@ const Navbar = () => {
 	const { wishlist, getWishlist } = useWishlistStore();
 	const wishlistCount = wishlist.length;
 
-	const { currentCurrency, setCurrency } = useCurrencyStore();
+	const { country, setCountry } = useCurrencyStore();
 
 	const categories = useCategoryStore((s) => s.categories);
 
@@ -155,21 +155,21 @@ const Navbar = () => {
 						✨ Spend ₹2,000 or more and get a 10% off coupon for your next order!
 					</p>
 
-					{/* Currency Selector */}
+					{/* Country Selector (sets currency + time zone) */}
 					<div className='flex items-center gap-1.5 ml-auto'>
 						<Globe size={13} className='text-gray-400' />
-						<label htmlFor='currency-select' className='text-gray-400 text-[11px] font-normal'>
-							Currency:
+						<label htmlFor='country-select' className='text-gray-400 text-[11px] font-normal'>
+							Country:
 						</label>
 						<select
-							id='currency-select'
-							value={currentCurrency}
-							onChange={(e) => setCurrency(e.target.value)}
+							id='country-select'
+							value={country}
+							onChange={(e) => setCountry(e.target.value)}
 							className='rounded bg-gray-800 border-gray-700 py-0.5 px-2 text-xs font-semibold text-white focus:outline-none focus:ring-1 focus:ring-brand-400 cursor-pointer'
 						>
-							{Object.values(CURRENCIES).map((c) => (
+							{Object.values(COUNTRIES).map((c) => (
 								<option key={c.code} value={c.code}>
-									{c.name}
+									{c.name} ({CURRENCIES[c.currency].symbol.trim()})
 								</option>
 							))}
 						</select>

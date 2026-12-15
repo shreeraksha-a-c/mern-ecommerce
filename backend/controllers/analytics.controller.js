@@ -7,6 +7,7 @@ export const getAnalyticsData = async () => {
 	const totalProducts = await Product.countDocuments();
 
 	const salesData = await Order.aggregate([
+		{ $match: { status: { $nin: ["cancelled", "refunded"] } } },
 		{
 			$group: {
 				_id: null, // it groups all documents together,
@@ -26,11 +27,12 @@ export const getAnalyticsData = async () => {
 	};
 };
 
-export const getDailySalesData = async (startDate, endDate) => {
+export const getDailySalesData = async (startDate, endDate, timeZone = "Asia/Kolkata") => {
 	try {
 		const dailySalesData = await Order.aggregate([
 			{
 				$match: {
+					status: { $nin: ["cancelled", "refunded"] },
 					createdAt: {
 						$gte: startDate,
 						$lte: endDate,
@@ -39,7 +41,7 @@ export const getDailySalesData = async (startDate, endDate) => {
 			},
 			{
 				$group: {
-					_id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+					_id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: timeZone } },
 					sales: { $sum: 1 },
 					revenue: { $sum: "$totalAmount" },
 				},
@@ -56,7 +58,8 @@ export const getDailySalesData = async (startDate, endDate) => {
 		// 	},
 		// ]
 
-		const dateArray = getDatesInRange(startDate, endDate);
+		const dateArray = getDatesInRange(startDate, endDate, timeZone);
+		
 		// console.log(dateArray) // ['2024-08-18', '2024-08-19', ... ]
 
 		return dateArray.map((date) => {
@@ -73,16 +76,15 @@ export const getDailySalesData = async (startDate, endDate) => {
 	}
 };
 
-function getDatesInRange(startDate, endDate) {
-	const dates = [];
-	let currentDate = new Date(startDate);
-
-	while (currentDate <= endDate) {
-		dates.push(currentDate.toISOString().split("T")[0]);
-		currentDate.setDate(currentDate.getDate() + 1);
+function getDatesInRange(startDate, endDate, timeZone) {
+	// "en-CA" formats as YYYY-MM-DD, matching $dateToString above
+	const fmt = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+	const dates = new Set();
+	for (let t = startDate.getTime(); t <= endDate.getTime(); t += 24 * 60 * 60 * 1000) {
+		dates.add(fmt.format(new Date(t)));
 	}
-
-	return dates;
+	dates.add(fmt.format(endDate));
+	return [...dates];
 }
 
 export const getExtraAnalytics = async () => {

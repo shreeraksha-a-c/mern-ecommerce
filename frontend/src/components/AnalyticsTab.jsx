@@ -19,12 +19,12 @@ const AnalyticsTab = () => {
 	});
 	const [isLoading, setIsLoading] = useState(true);
 	const [dailySalesData, setDailySalesData] = useState([]);
-	const { formatPrice } = useCurrencyStore();
+	const { formatPrice, timeZone } = useCurrencyStore();
 
 	useEffect(() => {
 		const fetchAnalyticsData = async () => {
 			try {
-				const response = await axios.get("/analytics");
+				const response = await axios.get("/analytics", { params: { tz: timeZone } });
 				setAnalyticsData(response.data.analyticsData);
 				setDailySalesData(response.data.dailySalesData);
 			} catch (error) {
@@ -35,7 +35,7 @@ const AnalyticsTab = () => {
 		};
 
 		fetchAnalyticsData();
-	}, []);
+	}, [timeZone]);
 
 	if (isLoading) {
 		return <LoadingSpinner fullScreen={false} />;

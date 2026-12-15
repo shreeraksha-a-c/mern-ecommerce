@@ -46,7 +46,7 @@ const statusConfig = {
 
 const OrdersPage = () => {
 	const { orders, fetchMyOrders, cancelOrder, loading } = useOrderStore();
-	const { formatPrice } = useCurrencyStore();
+	const { formatPrice, formatDate } = useCurrencyStore();
 	const [cancellingId, setCancellingId] = useState(null);
 
 	useEffect(() => {
@@ -112,11 +112,7 @@ const OrdersPage = () => {
 										</div>
 										<div className='flex items-center gap-1.5 text-gray-600'>
 											<Calendar size={15} />
-											<span>{new Date(order.createdAt).toLocaleDateString("en-US", {
-												year: "numeric",
-												month: "short",
-												day: "numeric",
-											})}</span>
+											<span>{formatDate(order.createdAt)}</span>
 										</div>
 										<div>
 											<span className='text-xs uppercase font-medium text-gray-500'>Total</span>

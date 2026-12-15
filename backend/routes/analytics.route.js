@@ -4,6 +4,17 @@ import { getAnalyticsData, getDailySalesData, getExtraAnalytics } from "../contr
 
 const router = express.Router();
 
+// ?tz=Asia/Kolkata from the frontend; anything invalid falls back to IST
+const safeTimeZone = (tz) => {
+	if (!tz) return "Asia/Kolkata";
+	try {
+		new Intl.DateTimeFormat("en", { timeZone: tz });
+		return tz;
+	} catch {
+		return "Asia/Kolkata";
+	}
+};
+
 router.get("/", protectRoute, adminRoute, async (req, res) => {
 	try {
 		const analyticsData = await getAnalyticsData();
@@ -11,8 +22,8 @@ router.get("/", protectRoute, adminRoute, async (req, res) => {
 		const endDate = new Date();
 		const startDate = new Date(endDate.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-		const dailySalesData = await getDailySalesData(startDate, endDate);
-
+		const dailySalesData = await getDailySalesData(startDate, endDate, safeTimeZone(req.query.tz));
+		
 		res.json({
 			analyticsData,
 			dailySalesData,
