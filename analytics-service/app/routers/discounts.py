@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from .. import config
 from ..data import load_order_lines, load_products, now_utc
 from ..db import get_db
+from ..engines.discount import recommend_discounts
 from ..engines.fsn import classify_products, fsn_report
 
 
@@ -21,3 +22,12 @@ def fsn(vendor_id: str | None = Query(None, description="Only this vendor's prod
     now = now_utc()
     classified = classify_products(load_order_lines(db), load_products(db), now, vendor_id)
     return fsn_report(classified, now)
+
+
+@router.get("/discounts")
+def discounts(vendor_id: str | None = Query(None, description="Only this vendor's products")):
+    """Discount suggestions for Slow and Non-moving products, plus restock alerts for Fast ones."""
+    db = get_db()
+    now = now_utc()
+    classified = classify_products(load_order_lines(db), load_products(db), now, vendor_id)
+    return recommend_discounts(classified, now)
