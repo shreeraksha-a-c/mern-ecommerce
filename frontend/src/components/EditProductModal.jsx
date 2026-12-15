@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { X } from "lucide-react";
+import GenderPicker, { normalizeGenders } from "./GenderPicker";
 
 const EditProductModal = ({ product, onClose, onSave }) => {
 	const [price, setPrice] = useState(String(product.price));
 	const [stock, setStock] = useState(String(product.stock ?? 0));
+	const [genders, setGenders] = useState(normalizeGenders(product.genders));
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 
@@ -17,9 +19,12 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 		if (stock.trim() === "" || !Number.isInteger(stockNum) || stockNum < 0) {
 			return setError("Stock must be a whole number, 0 or more");
 		}
+		if (genders.length === 0) {
+			return setError("Pick at least one gender");
+		}
 		setError("");
 		setSaving(true);
-		const ok = await onSave({ price: priceNum, stock: stockNum });
+		const ok = await onSave({ price: priceNum, stock: stockNum, genders });
 		setSaving(false);
 		if (ok) onClose();
 	};
@@ -58,6 +63,7 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 							className='input'
 						/>
 					</div>
+					<GenderPicker value={genders} onChange={setGenders} />
 					{error && <p className='text-sm text-red-600'>{error}</p>}
 					<div className='flex justify-end gap-3 border-t pt-4'>
 						<button type='button' onClick={onClose} className='btn-secondary'>

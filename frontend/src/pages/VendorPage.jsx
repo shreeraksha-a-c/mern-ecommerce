@@ -25,6 +25,7 @@ import { getCategoryName } from "../lib/categories";
 import { useCategoryStore } from "../stores/useCategoryStore";
 import toast from "react-hot-toast";
 import EditProductModal from "../components/EditProductModal";
+import GenderPicker from "../components/GenderPicker";
 
 const VendorPage = () => {
 	const categories = useCategoryStore((s) => s.categories);
@@ -56,6 +57,7 @@ const VendorPage = () => {
 		category: "",
 		stock: "10",
 		image: "",
+		genders: ["women", "men"],
 	});
 
 	useEffect(() => {
@@ -88,7 +90,7 @@ const VendorPage = () => {
 		});
 
 		if (success) {
-			setNewProduct({ name: "", description: "", price: "", category: "", stock: "10", image: "" });
+			setNewProduct({ name: "", description: "", price: "", category: "", stock: "10", image: "", genders: ["women", "men", "kids"] });			
 			setShowAddModal(false);
 			fetchLowStockProducts(5);
 		}
@@ -259,7 +261,7 @@ const VendorPage = () => {
 												<button
 													onClick={() => setEditing(p)}
 													className='rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-emerald-700'
-													title='Edit price & stock'
+													title='Edit product'
 												>
 													<Pencil size={16} />
 												</button>
@@ -503,6 +505,11 @@ const VendorPage = () => {
 									))}
 								</select>
 							</div>
+
+							<GenderPicker
+								value={newProduct.genders}
+								onChange={(genders) => setNewProduct({ ...newProduct, genders })}
+							/>
 
 							<div>
 								<label className='label'>Product Image</label>

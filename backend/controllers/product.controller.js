@@ -1,10 +1,18 @@
 import { redis } from "../lib/redis.js";
 import cloudinary from "../lib/cloudinary.js";
-import Product from "../models/product.model.js";
+import Product, { GENDERS } from "../models/product.model.js";
 import Order from "../models/order.model.js";
 import User from "../models/user.model.js";
 import mongoose from "mongoose";
 import { getTrendRows } from "../lib/trendEngine.js";
+
+// keeps only valid departments, no duplicates; null if nothing valid was picked
+const parseGenders = (value) => {
+	if (!Array.isArray(value)) return null;
+	const clean = [...new Set(value.filter((g) => GENDERS.includes(g)))];
+	return clean.length ? clean : null;
+};
+const GENDERS_ERROR = { message: "Pick at least one gender" };
 
 // returns a non-negative whole number, or null when the value isn't one
 const parseStock = (value) => {
@@ -51,7 +59,10 @@ export const getFeaturedProducts = async (req, res) => {
 
 export const createProduct = async (req, res) => {
 	try {
-		const { name, description, price, image, category, stock } = req.body;
+		const { name, description, price, image, category, stock, genders } = req.body;
+
+		const gendersValue = genders === undefined ? ["women", "men"] : parseGenders(genders);
+		if (!gendersValue) return res.status(400).json(GENDERS_ERROR);
 
 		let stockValue = 0;
 		if (stock !== undefined) {
@@ -74,6 +85,7 @@ export const createProduct = async (req, res) => {
 			image: cloudinaryResponse?.secure_url ? cloudinaryResponse.secure_url : "",
 			category,
 			stock: stockValue,
+			genders: gendersValue,
 		});
 
 		res.status(201).json(product);
@@ -163,10 +175,18 @@ export const getRecommendedProducts = async (req, res) => {
 	}
 };
 
+// GET /api/products/category/:category?gender=women
 export const getProductsByCategory = async (req, res) => {
 	const { category } = req.params;
+	const { gender } = req.query;
 	try {
-		const products = await Product.find({ category });
+		const filter = { category };
+		if (GENDERS.includes(gender)) {
+			filter.$or = [{ genders: gender }];
+			// never-tagged products count as unisex: Women and Men, not Kids
+			if (gender !== "kids") filter.$or.push({ genders: { $exists: false } });
+		}
+		const products = await Product.find(filter);
 		res.json({ products });
 	} catch (error) {
 		console.log("Error in getProductsByCategory controller", error.message);
@@ -214,7 +234,7 @@ export const updateProduct = async (req, res) => {
 			return res.status(404).json({ message: "Product not found" });
 		}
 
-		const { name, description, price, category, image, stock } = req.body;
+		const { name, description, price, category, image, stock, genders } = req.body;
 
 		if (stock !== undefined) {
 			const stockValue = parseStock(stock);
@@ -227,6 +247,11 @@ export const updateProduct = async (req, res) => {
 		if (name !== undefined) product.name = name;
 		if (description !== undefined) product.description = description;
 		if (category !== undefined) product.category = category;
+		if (genders !== undefined) {
+			const gendersValue = parseGenders(genders);
+			if (!gendersValue) return res.status(400).json(GENDERS_ERROR);
+			product.genders = gendersValue;
+		}
 		if (price !== undefined) {
 			if (Number.isNaN(Number(price)) || Number(price) < 0) {
 				return res.status(400).json({ message: "Price must be a non-negative number" });
@@ -419,10 +444,13 @@ export const updateStock = async (req, res) => {
 
 export const createVendorProduct = async (req, res) => {
 	try {
-		const { name, description, price, image, category, stock } = req.body;
+		const { name, description, price, image, category, stock, genders } = req.body;
 		if (!name || !description || price === undefined || !image || !category) {
 			return res.status(400).json({ message: "name, description, price, image and category are required" });
 		}
+
+		const gendersValue = genders === undefined ? ["women", "men"] : parseGenders(genders);
+		if (!gendersValue) return res.status(400).json(GENDERS_ERROR);
 
 		let stockValue = 0;
 		if (stock !== undefined) {
@@ -442,6 +470,7 @@ export const createVendorProduct = async (req, res) => {
 			image: cloudinaryResponse.secure_url,
 			vendor: req.user._id,
 			stock: stockValue,
+			genders: gendersValue,
 		});
 
 		res.status(201).json(product);
@@ -473,10 +502,15 @@ export const updateVendorProduct = async (req, res) => {
 			return res.status(403).json({ message: "You can only edit your own products" });
 		}
 
-		const { name, description, price, category, stock } = req.body;
+		const { name, description, price, category, stock, genders } = req.body;
 		if (name !== undefined) product.name = name;
 		if (description !== undefined) product.description = description;
 		if (category !== undefined) product.category = category;
+		if (genders !== undefined) {
+			const gendersValue = parseGenders(genders);
+			if (!gendersValue) return res.status(400).json(GENDERS_ERROR);
+			product.genders = gendersValue;
+		}
 		if (price !== undefined) {
 			if (Number.isNaN(Number(price)) || Number(price) < 0) {
 				return res.status(400).json({ message: "Price must be a non-negative number" });
