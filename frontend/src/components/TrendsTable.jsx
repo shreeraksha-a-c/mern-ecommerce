@@ -3,8 +3,31 @@ import axios from "../lib/axios";
 import { useCurrencyStore } from "../stores/useCurrencyStore";
 import { getCategoryName } from "../lib/categories";
 import LoadingSpinner from "./LoadingSpinner";
+import { Info } from "lucide-react";
 
 const th = "px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500";
+
+// column header with a small explanation that pops up on hover / keyboard focus
+const Th = ({ children, tip, align = "left" }) => (
+	<th className={th}>
+		{tip ? (
+			<span tabIndex={0} className='group relative inline-flex cursor-help items-center gap-1 outline-none'>
+				{children}
+				<Info size={12} className='text-gray-400' />
+				<span
+					role='tooltip'
+					className={`pointer-events-none absolute top-full z-20 mt-2 w-56 rounded-lg bg-gray-900 px-3 py-2 text-xs font-normal normal-case leading-snug tracking-normal text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${
+						align === "right" ? "right-0" : "left-0"
+					}`}
+				>
+					{tip}
+				</span>
+			</span>
+		) : (
+			children
+		)}
+	</th>
+);
 
 // url: "/products/insights" (admin, all products) or "/products/insights/mine" (vendor, own products)
 const TrendsTable = ({ url }) => {
@@ -50,13 +73,22 @@ const TrendsTable = ({ url }) => {
 							<thead className='bg-gray-50'>
 								<tr>
 									<th className={th}>Product</th>
-									<th className={th}>Stock</th>
-									<th className={th}>Units (30d)</th>
-									<th className={th}>Revenue (30d)</th>
-									<th className={th}>Last 7d</th>
-									<th className={th}>Prev 7d</th>
-									<th className={th}>Growth</th>
-									<th className={th}>Status</th>
+									<Th tip='Units left in stock right now.'>Stock</Th>
+									<Th tip='Total units sold in the last 30 days.'>Units (30d)</Th>
+									<Th tip='Units sold × price over the last 30 days.'>Revenue (30d)</Th>
+									<Th tip='Units sold in the past 7 days.'>Last 7d</Th>
+									<Th
+										tip="How this week's sales compare with the week before. '+' means selling faster,  '−' means slower, 0% means the same pace."
+										align='right'
+									>
+										Growth
+									</Th>
+									<Th
+										tip='Trending: at least 3 sold in the last 7 days and 50%+ growth. Bestseller: one of the top sellers of the last 30 days.'
+										align='right'
+									>
+										Status
+									</Th>
 								</tr>
 							</thead>
 							<tbody className='divide-y divide-gray-100'>
@@ -75,7 +107,6 @@ const TrendsTable = ({ url }) => {
 										<td className='px-4 py-3 font-semibold text-gray-900'>{p.unitsSold30d}</td>
 										<td className='px-4 py-3 text-gray-900'>{formatPrice(p.revenue30d)}</td>
 										<td className='px-4 py-3 text-gray-600'>{p.recent7d}</td>
-										<td className='px-4 py-3 text-gray-600'>{p.prev7d}</td>
 										<td
 											className={`px-4 py-3 font-medium ${
 												p.growthPct > 0 ? "text-emerald-600" : p.growthPct < 0 ? "text-red-600" : "text-gray-500"
