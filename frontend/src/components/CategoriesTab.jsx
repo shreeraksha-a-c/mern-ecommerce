@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Pencil, Trash2, X } from "lucide-react";
 import { useCategoryStore } from "../stores/useCategoryStore";
+import CategoryGenderPicker, { categoryGenderLabel } from "./CategoryGenderPicker";
 
 const CategoriesTab = () => {
 	const { categories, createCategory, renameCategory, deleteCategory } = useCategoryStore();
@@ -13,6 +14,9 @@ const CategoriesTab = () => {
 	const [editingId, setEditingId] = useState(null);
 	const [editName, setEditName] = useState("");
 
+	const [genders, setGenders] = useState(["women", "men", "kids"]);
+	const [editGenders, setEditGenders] = useState([]);
+
 	const handleImage = (e) => {
 		const file = e.target.files?.[0];
 		if (!file) return;
@@ -24,17 +28,18 @@ const CategoriesTab = () => {
 	const handleCreate = async (e) => {
 		e.preventDefault();
 		setSubmitting(true);
-		const ok = await createCategory({ name, image });
+		const ok = await createCategory({ name, image, genders });
 		setSubmitting(false);
 		if (ok) {
 			setName("");
 			setImage("");
 			setFileKey((k) => k + 1);
+			setGenders(["women", "men", "kids"]);
 		}
 	};
 
 	const handleRename = async (id) => {
-		const ok = await renameCategory(id, editName);
+		const ok = await renameCategory(id, editName, editGenders);
 		if (ok) setEditingId(null);
 	};
 
@@ -64,8 +69,11 @@ const CategoriesTab = () => {
 						<label className='mb-1 block text-xs font-medium text-gray-600'>Image</label>
 						<input key={fileKey} type='file' accept='image/*' required onChange={handleImage} className='text-sm' />
 					</div>
+					<div className='sm:col-span-2'>
+						<CategoryGenderPicker value={genders} onChange={setGenders} />
+					</div>
 				</div>
-				<button type='submit' disabled={submitting || !image} className='btn-primary mt-4 px-4 py-2 text-sm'>
+					<button type='submit' disabled={submitting || !image || genders.length === 0} className='btn-primary mt-4 px-4 py-2 text-sm'>
 					{submitting ? "Adding..." : "Add category"}
 				</button>
 			</form>
@@ -78,21 +86,25 @@ const CategoriesTab = () => {
 
 							<div className='min-w-0 flex-1'>
 								{editingId === cat._id ? (
-									<input
-										autoFocus
-										value={editName}
-										onChange={(e) => setEditName(e.target.value)}
-										onKeyDown={(e) => {
-											if (e.key === "Enter") handleRename(cat._id);
-											if (e.key === "Escape") setEditingId(null);
-										}}
-										className='input py-1 text-sm'
-									/>
+									<div className='space-y-3'>
+										<input
+											autoFocus
+											value={editName}
+											onChange={(e) => setEditName(e.target.value)}
+											onKeyDown={(e) => {
+												if (e.key === "Enter") handleRename(cat._id);
+												if (e.key === "Escape") setEditingId(null);
+											}}
+											className='input py-1 text-sm'
+										/>
+										<CategoryGenderPicker value={editGenders} onChange={setEditGenders} />
+									</div>
 								) : (
 									<p className='truncate font-medium text-gray-900'>{cat.name}</p>
 								)}
 								<p className='text-xs text-gray-500'>
-									/{cat.slug} · {cat.productCount} product{cat.productCount === 1 ? "" : "s"}
+									/{cat.slug} · {categoryGenderLabel(cat.genders)} · {cat.productCount} product
+									{cat.productCount === 1 ? "" : "s"}
 								</p>
 							</div>
 
@@ -117,10 +129,11 @@ const CategoriesTab = () => {
 										onClick={() => {
 											setEditingId(cat._id);
 											setEditName(cat.name);
+											setEditGenders(cat.genders?.length ? cat.genders : ["women", "men", "kids"]);
 										}}
 										className='inline-flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50'
 									>
-										<Pencil size={12} /> Rename
+										<Pencil size={12} /> Edit
 									</button>
 								)}
 								<button

@@ -107,19 +107,19 @@ const Navbar = () => {
 				id: "women",
 				label: "Women",
 				description: "Trending fashion, accessories and footwear for women",
-				categories,
+				categories: categories.filter((c) => !c.genders?.length || c.genders.includes("women")),
 			},
 			{
 				id: "men",
 				label: "Men",
 				description: "Modern wardrobe essentials, suits and footwear for men",
-				categories: categories.filter((c) => c.slug !== "dress"),
+				categories: categories.filter((c) => !c.genders?.length || c.genders.includes("men")),
 			},
 			{
 				id: "kids",
 				label: "Kids",
 				description: "Playful, comfortable outfits and gear for kids",
-				categories: categories.filter((c) => c.slug !== "dress"),
+				categories: categories.filter((c) => !c.genders?.length || c.genders.includes("kids")),
 			},
 		],
 		[categories]
