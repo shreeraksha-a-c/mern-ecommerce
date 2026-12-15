@@ -222,6 +222,23 @@ async function updateFeaturedProductsCache() {
 	}
 }
 
+// uploads a new image (data URL), then removes the old one if it was on our Cloudinary
+const replaceProductImage = async (product, image) => {
+	const oldImage = product.image;
+	const uploaded = await cloudinary.uploader.upload(image, { folder: "products" });
+	product.image = uploaded.secure_url;
+
+	// seeded products use /public or Unsplash images - only delete what we uploaded
+	if (oldImage?.includes("res.cloudinary.com")) {
+		const publicId = oldImage.split("/").pop().split(".")[0];
+		try {
+			await cloudinary.uploader.destroy(`products/${publicId}`);
+		} catch (error) {
+			console.log("error deleting old image from cloudinary", error.message);
+		}
+	}
+};
+
 // ---------------------------------------------------------------------------
 // NEW: update, search/filter, bestsellers, trending
 // ---------------------------------------------------------------------------
@@ -260,17 +277,8 @@ export const updateProduct = async (req, res) => {
 		}
 
 		// only upload when a new image (base64 / data URL) is sent; an existing http(s) URL means "unchanged"
-		if (image && !image.startsWith("http")) {
-			if (product.image) {
-				const publicId = product.image.split("/").pop().split(".")[0];
-				try {
-					await cloudinary.uploader.destroy(`products/${publicId}`);
-				} catch (error) {
-					console.log("error deleting old image from cloudinary", error.message);
-				}
-			}
-			const cloudinaryResponse = await cloudinary.uploader.upload(image, { folder: "products" });
-			product.image = cloudinaryResponse.secure_url;
+		if (typeof image === "string" && image.startsWith("data:image/")) {
+			await replaceProductImage(product, image);
 		}
 
 		const updatedProduct = await product.save();
@@ -502,7 +510,7 @@ export const updateVendorProduct = async (req, res) => {
 			return res.status(403).json({ message: "You can only edit your own products" });
 		}
 
-		const { name, description, price, category, stock, genders } = req.body;
+		const { name, description, price, category, stock, genders, image } = req.body;
 		if (name !== undefined) product.name = name;
 		if (description !== undefined) product.description = description;
 		if (category !== undefined) product.category = category;
@@ -524,6 +532,10 @@ export const updateVendorProduct = async (req, res) => {
 				return res.status(400).json({ message: "stock must be a non-negative whole number" });
 			}
 			product.stock = stockValue;
+		}
+
+		if (typeof image === "string" && image.startsWith("data:image/")) {
+			await replaceProductImage(product, image);
 		}
 
 		await product.save();

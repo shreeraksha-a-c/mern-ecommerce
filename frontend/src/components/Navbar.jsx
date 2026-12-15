@@ -113,13 +113,13 @@ const Navbar = () => {
 				id: "men",
 				label: "Men",
 				description: "Modern wardrobe essentials, suits and footwear for men",
-				categories,
+				categories: categories.filter((c) => c.slug !== "dress"),
 			},
 			{
 				id: "kids",
 				label: "Kids",
 				description: "Playful, comfortable outfits and gear for kids",
-				categories: categories.filter((c) => c.slug !== "suits"),
+				categories: categories.filter((c) => c.slug !== "dress"),
 			},
 		],
 		[categories]
