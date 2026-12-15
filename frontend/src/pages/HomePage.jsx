@@ -1,55 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Gift, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
+import { ArrowRight, Gift, ShieldCheck, Sparkles } from "lucide-react";
 import CategoryItem from "../components/CategoryItem";
 import { useProductStore } from "../stores/useProductStore";
-import FeaturedProducts from "../components/FeaturedProducts";
 import ProductCard from "../components/ProductCard";
 //import { categories } from "../lib/categories";
 import { useCategoryStore } from "../stores/useCategoryStore";
 
 const perks = [
 	{ icon: ShieldCheck, title: "Secure checkout", text: "Payments are processed safely by Stripe" },
-	{ icon: Gift, title: "Earn a 10% coupon", text: "On every order of $200 or more" },
+	{ icon: Gift, title: "Earn a 10% coupon", text: "On every order of ₹2,000 or more" },,
 	{ icon: Sparkles, title: "Curated picks", text: "Featured products chosen by our team" },
 ];
 
 const HomePage = () => {
 	const categories = useCategoryStore((s) => s.categories);
-	const {
-		fetchFeaturedProducts,
-		products,
-		fetchTrending,
-		trending,
-		fetchBestsellers,
-		bestsellers,
-		loading,
-	} = useProductStore();
-
-	const [displayTab, setDisplayTab] = useState("featured");
+		const { fetchFeaturedProducts, products } = useProductStore();
 
 	useEffect(() => {
 		fetchFeaturedProducts();
-		fetchTrending();
-		fetchBestsellers();
-	}, [fetchFeaturedProducts, fetchTrending, fetchBestsellers]);
-
-	const tabs = [
-		{ id: "featured", label: "Featured" },
-		{ id: "trending", label: "Trending" },
-		{ id: "bestsellers", label: "Bestsellers" },
-	];
-
-	const shownProducts =
-		displayTab === "trending"
-			? trending.length > 0
-				? trending
-				: products
-			: displayTab === "bestsellers"
-				? bestsellers.length > 0
-					? bestsellers
-					: products
-				: products;
+	}, [fetchFeaturedProducts]);
 
 	return (
 		<div className='mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8'>
@@ -107,32 +77,22 @@ const HomePage = () => {
 				</div>
 			</section>
 
-			{/* Product Showcases with Dynamic Tabs */}
 			<section className='mt-16'>
 				<div className='flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-4'>
 					<div>
 						<p className='eyebrow'>Collections</p>
-						<h2 className='mt-2 text-2xl font-medium text-gray-900 sm:text-3xl'>Curated collections</h2>
+						<h2 className='mt-2 text-2xl font-medium text-gray-900 sm:text-3xl'>Featured products</h2>
 					</div>
-					<div className='flex items-center gap-6'>
-						{tabs.map((tab) => (
-							<button
-								key={tab.id}
-								onClick={() => setDisplayTab(tab.id)}
-								className={`border-b-2 pb-1 text-xs font-medium uppercase tracking-[0.2em] transition ${
-									displayTab === tab.id
-										? "border-gray-900 text-gray-900"
-										: "border-transparent text-gray-500 hover:text-gray-900"
-								}`}
-							>
-								{tab.label}
-							</button>
-						))}
-					</div>
+					<Link
+						to='/collections/featured'
+						className='flex items-center gap-1 text-xs font-medium uppercase tracking-[0.2em] text-gray-700 hover:text-gray-900'
+					>
+						View all <ArrowRight size={14} />
+					</Link>
 				</div>
 
 				<div className='mt-8 grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 lg:grid-cols-4'>
-					{shownProducts.map((product) => (
+					{products.slice(0, 8).map((product) => (
 						<ProductCard key={product._id} product={product} />
 					))}
 				</div>

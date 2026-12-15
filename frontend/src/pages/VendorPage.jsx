@@ -17,8 +17,10 @@ import {
 	DollarSign,
 	Layers,
 	Pencil,
+	TrendingUp,
 } from "lucide-react";
 //import { categories, getCategoryName } from "../lib/categories";
+import TrendsTable from "../components/TrendsTable";
 import { getCategoryName } from "../lib/categories";
 import { useCategoryStore } from "../stores/useCategoryStore";
 import toast from "react-hot-toast";
@@ -176,6 +178,17 @@ const VendorPage = () => {
 					}`}
 				>
 					Low Stock Alerts ({lowStockProducts.length})
+				</button>
+								<button
+					onClick={() => setActiveTab("trends")}
+					className={`flex items-center gap-1.5 border-b-2 pb-3 text-sm font-medium transition ${
+						activeTab === "trends"
+							? "border-emerald-600 text-emerald-700 font-bold"
+							: "border-transparent text-gray-500 hover:text-gray-900"
+					}`}
+				>
+					<TrendingUp size={15} />
+					My Trends
 				</button>
 			</div>
 
@@ -391,6 +404,8 @@ const VendorPage = () => {
 						)}
 					</div>
 				)}
+				{/* Trends Tab */}
+				{activeTab === "trends" && <TrendsTable url='/products/insights/mine' />}
 			</div>
 			
 			{editing && (

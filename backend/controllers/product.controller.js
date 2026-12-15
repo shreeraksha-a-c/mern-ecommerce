@@ -4,6 +4,7 @@ import Product from "../models/product.model.js";
 import Order from "../models/order.model.js";
 import User from "../models/user.model.js";
 import mongoose from "mongoose";
+import { getTrendRows } from "../lib/trendEngine.js";
 
 // returns a non-negative whole number, or null when the value isn't one
 const parseStock = (value) => {
@@ -345,25 +346,51 @@ const getTopSelling = async ({ days, limit }) => {
 	]);
 };
 
-// GET /api/products/bestsellers?limit=5   (public) - all-time top sellers
+// full product docs for these ids, in the same order, skipping deleted products
+const productsInOrder = async (ids) => {
+	const products = await Product.find({ _id: { $in: ids } }).lean();
+	const byId = new Map(products.map((p) => [String(p._id), p]));
+	return ids.map((id) => byId.get(String(id))).filter(Boolean);
+};
+
+const parseLimit = (q) => Math.min(Math.max(parseInt(q) || 5, 1), 20);
+
+// GET /api/products/bestsellers?limit=5  (public) - top sellers of the last 30 days
 export const getBestsellers = async (req, res) => {
 	try {
-		const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 20);
-		const bestsellers = await getTopSelling({ limit });
-		res.json(bestsellers);
+		const limit = parseLimit(req.query.limit);
+		const rows = await getTrendRows();
+
+		const ids = rows
+			? rows
+					.filter((r) => r.is_bestseller)
+					.sort((a, b) => b.units_30d - a.units_30d)
+					.slice(0, limit)
+					.map((r) => r.product_id)
+			: (await getTopSelling({ limit })).map((r) => r.product._id); // engine offline: all-time top sellers
+
+		res.json(await productsInOrder(ids));
 	} catch (error) {
 		console.log("Error in getBestsellers controller", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });
 	}
 };
 
-// GET /api/products/trending?days=7&limit=5   (public) - top sellers in the last N days
+// GET /api/products/trending?limit=5  (public) - selling much faster this week than last week
 export const getTrending = async (req, res) => {
 	try {
-		const days = Math.min(Math.max(parseInt(req.query.days) || 7, 1), 365);
-		const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 20);
-		const trending = await getTopSelling({ days, limit });
-		res.json(trending);
+		const limit = parseLimit(req.query.limit);
+		const rows = await getTrendRows();
+
+		const ids = rows
+			? rows
+					.filter((r) => r.is_trending)
+					.sort((a, b) => b.growth_pct - a.growth_pct)
+					.slice(0, limit)
+					.map((r) => r.product_id)
+			: (await getTopSelling({ days: 7, limit })).map((r) => r.product._id); // engine offline: top sellers this week
+
+		res.json(await productsInOrder(ids));
 	} catch (error) {
 		console.log("Error in getTrending controller", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });
@@ -537,3 +564,55 @@ export const getLowStockProducts = async (req, res) => {
 	}
 };
 
+// one row of numbers for the admin/vendor trend tables (zeros if it didn't sell in 30 days)
+const insightRow = (product, r) => ({
+	_id: product._id,
+	name: product.name,
+	image: product.image,
+	category: product.category,
+	price: product.price,
+	stock: product.stock,
+	unitsSold30d: r?.units_30d ?? 0,
+	revenue30d: r?.revenue_30d ?? 0,
+	recent7d: r?.recent_7d ?? 0,
+	prev7d: r?.prev_7d ?? 0,
+	growthPct: r?.growth_pct ?? 0,
+	isTrending: r?.is_trending ?? false,
+	isBestseller: r?.is_bestseller ?? false,
+});
+
+const ENGINE_OFFLINE = { message: "Trend engine is offline. Start the ai-service to see these numbers." };
+
+// GET /api/products/insights  (admin) - every product that sold in the last 30 days
+export const getTrendInsights = async (req, res) => {
+	try {
+		const rows = await getTrendRows();
+		if (!rows) return res.status(503).json(ENGINE_OFFLINE);
+
+		const rowById = new Map(rows.map((r) => [r.product_id, r]));
+		const products = await Product.find({ _id: { $in: rows.map((r) => r.product_id) } }).lean();
+		res.json(
+			products.map((p) => insightRow(p, rowById.get(String(p._id)))).sort((a, b) => b.unitsSold30d - a.unitsSold30d)
+		);
+	} catch (error) {
+		console.log("Error in getTrendInsights controller", error.message);
+		res.status(500).json({ message: "Server error", error: error.message });
+	}
+};
+
+// GET /api/products/insights/mine  (vendor) - only this vendor's own products
+export const getMyTrendInsights = async (req, res) => {
+	try {
+		const rows = await getTrendRows();
+		if (!rows) return res.status(503).json(ENGINE_OFFLINE);
+
+		const rowById = new Map(rows.map((r) => [r.product_id, r]));
+		const products = await Product.find({ vendor: req.user._id }).lean();
+		res.json(
+			products.map((p) => insightRow(p, rowById.get(String(p._id)))).sort((a, b) => b.unitsSold30d - a.unitsSold30d)
+		);
+	} catch (error) {
+		console.log("Error in getMyTrendInsights controller", error.message);
+		res.status(500).json({ message: "Server error", error: error.message });
+	}
+};
