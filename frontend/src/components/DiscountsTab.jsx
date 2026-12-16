@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { Check, PackageX, Rabbit, RefreshCw, Snail, Sparkles, Truck, Undo2, X } from "lucide-react";
 import LoadingSpinner from "./LoadingSpinner";
 import { useCurrencyStore } from "../stores/useCurrencyStore";
+import FsnOverview from "./FsnOverview";
 
 const FSN_CARDS = [
 	{ key: "non_moving", label: "Non-moving", note: "No sales in 30 days", icon: PackageX },
@@ -132,6 +133,7 @@ const DiscountsTab = () => {
 				))}
 			</div>
 
+			<FsnOverview fsn={data.fsn} deadStock={data.dead_stock || []} formatPrice={formatPrice} />
 			{/* Restock alerts for fast movers */}
 			{data.restock.length > 0 && (
 				<section className='card'>

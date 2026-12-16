@@ -62,6 +62,7 @@ export const getDiscountSuggestions = async (req, res) => {
 
 		res.json({
 			fsn: fsn.summary,
+			dead_stock: fsn.products.filter((p) => p.fsn === "non_moving").slice(0, 10),
 			summary: {
 				...discounts.summary,
 				suggestions: suggestions.length,
