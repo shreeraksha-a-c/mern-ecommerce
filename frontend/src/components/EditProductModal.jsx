@@ -9,6 +9,8 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 	const [image, setImage] = useState(null); // new image as a data URL; null = unchanged
+	const [name, setName] = useState(product.name ?? "");
+	const [description, setDescription] = useState(product.description ?? "");
 
 	const handleImageChange = (e) => {
 		const file = e.target.files[0];
@@ -24,6 +26,9 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 
 	const handleSubmit = async (e) => {
 		e.preventDefault();
+		if (!name.trim() || !description.trim()) {
+			return setError("Title and description can't be empty");
+		}
 		const priceNum = Number(price);
 		const stockNum = Number(stock);
 		if (price.trim() === "" || Number.isNaN(priceNum) || priceNum < 0) {
@@ -37,14 +42,21 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 		}
 		setError("");
 		setSaving(true);
-		const ok = await onSave({ price: priceNum, stock: stockNum, genders, ...(image && { image }) });
+		const ok = await onSave({
+			name: name.trim(),
+			description: description.trim(),
+			price: priceNum,
+			stock: stockNum,
+			genders,
+			...(image && { image }),
+		});
 		setSaving(false);
 		if (ok) onClose();
 	};
 
 	return (
 		<div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'>
-			<div className='card w-full max-w-sm p-6'>
+			<div className='card w-full max-w-md p-6 max-h-[90vh] overflow-y-auto'>
 				<div className='flex items-center justify-between border-b pb-3'>
 					<h3 className='text-lg font-bold text-gray-900'>Edit product</h3>
 					<button onClick={onClose} className='text-gray-400 hover:text-gray-600'>
@@ -54,7 +66,7 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 				<p className='mt-3 truncate text-sm text-gray-600'>{product.name}</p>
 
 				<form onSubmit={handleSubmit} className='mt-4 space-y-4'>
-										<div>
+					<div>
 						<label className='label'>Image</label>
 						<div className='flex items-center gap-4'>
 							<img
@@ -68,6 +80,19 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 							</label>
 						</div>
 						{image && <p className='mt-1 text-xs text-gray-500'>New image will be uploaded when you save</p>}
+					</div>
+										<div>
+						<label className='label'>Title</label>
+						<input type='text' value={name} onChange={(e) => setName(e.target.value)} className='input' />
+					</div>
+					<div>
+						<label className='label'>Description</label>
+						<textarea
+							rows={3}
+							value={description}
+							onChange={(e) => setDescription(e.target.value)}
+							className='input'
+						/>
 					</div>
 					<div>
 						<label className='label'>Price (₹)</label>

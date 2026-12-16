@@ -5,6 +5,7 @@ import Order from "../models/order.model.js";
 import User from "../models/user.model.js";
 import mongoose from "mongoose";
 import { getTrendRows } from "../lib/trendEngine.js";
+import { scheduleMatching } from "../lib/matcher.js";
 
 // keeps only valid departments, no duplicates; null if nothing valid was picked
 const parseGenders = (value) => {
@@ -88,6 +89,7 @@ export const createProduct = async (req, res) => {
 			genders: gendersValue,
 		});
 
+		scheduleMatching();
 		res.status(201).json(product);
 	} catch (error) {
 		console.log("Error in createProduct controller", error.message);
@@ -115,6 +117,7 @@ export const deleteProduct = async (req, res) => {
 
 		await Product.findByIdAndDelete(req.params.id);
 
+		scheduleMatching();
 		res.json({ message: "Product deleted successfully" });
 	} catch (error) {
 		console.log("Error in deleteProduct controller", error.message);
@@ -186,8 +189,8 @@ export const getProductsByCategory = async (req, res) => {
 			// never-tagged products count as unisex: Women and Men, not Kids
 			if (gender !== "kids") filter.$or.push({ genders: { $exists: false } });
 		}
-		const products = await Product.find(filter);
-		res.json({ products });
+		const products = await Product.find(filter).lean();
+		res.json({ products: await withBestPrice(products) });
 	} catch (error) {
 		console.log("Error in getProductsByCategory controller", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });
@@ -288,6 +291,7 @@ export const updateProduct = async (req, res) => {
 			await updateFeaturedProductsCache();
 		}
 
+		scheduleMatching();
 		res.json(updatedProduct);
 	} catch (error) {
 		console.log("Error in updateProduct controller", error.message);
@@ -481,6 +485,7 @@ export const createVendorProduct = async (req, res) => {
 			genders: gendersValue,
 		});
 
+		scheduleMatching();
 		res.status(201).json(product);
 	} catch (error) {
 		console.log("Error in createVendorProduct controller", error.message);
@@ -540,6 +545,7 @@ export const updateVendorProduct = async (req, res) => {
 
 		await product.save();
 		if (product.isFeatured) await updateFeaturedProductsCache(); // keep the homepage's cached featured list in sync
+		scheduleMatching();
 		res.json(product);
 	} catch (error) {
 		console.log("Error in updateVendorProduct controller", error.message);
@@ -559,6 +565,7 @@ export const deleteVendorProduct = async (req, res) => {
 		}
 
 		await Product.findByIdAndDelete(req.params.id);
+		scheduleMatching();
 		res.json({ message: "Product deleted" });
 	} catch (error) {
 		console.log("Error in deleteVendorProduct controller", error.message);
@@ -661,4 +668,47 @@ export const getMyTrendInsights = async (req, res) => {
 		console.log("Error in getMyTrendInsights controller", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });
 	}
+};
+
+// in-stock listings cheapest first, then out-of-stock ones; only an in-stock listing can be "best price"
+const rankListings = (listings) => {
+	const inStock = listings.filter((l) => l.stock > 0).sort((a, b) => a.price - b.price);
+	const outOfStock = listings.filter((l) => !(l.stock > 0)).sort((a, b) => a.price - b.price);
+	return [...inStock, ...outOfStock].map((l, i) => ({ ...l, isBestPrice: i === 0 && l.stock > 0 }));
+};
+
+// GET /api/products/:id/sellers  (public) - every listing of the same item, best deal first
+export const getProductSellers = async (req, res) => {
+	try {
+		const { id } = req.params;
+		if (!mongoose.isValidObjectId(id)) {
+			return res.status(400).json({ message: "Invalid product id" });
+		}
+		const product = await Product.findById(id).select("groupId").lean();
+		if (!product) return res.status(404).json({ message: "Product not found" });
+		if (!product.groupId) return res.json([]); // not sold by anyone else
+
+		const listings = await Product.find({ groupId: product.groupId })
+			.select("name image price stock vendor")
+			.populate("vendor", "name")
+			.lean();
+		res.json(rankListings(listings));
+	} catch (error) {
+		console.log("Error in getProductSellers controller", error.message);
+		res.status(500).json({ message: "Server error", error: error.message });
+	}
+};
+
+// marks the cheapest in-stock listing of each matched group with isBestPrice (for product cards)
+export const withBestPrice = async (products) => {
+	const groupIds = [...new Set(products.map((p) => p.groupId).filter(Boolean))];
+	if (!groupIds.length) return products;
+
+	const best = await Product.aggregate([
+		{ $match: { groupId: { $in: groupIds }, stock: { $gt: 0 } } },
+		{ $sort: { price: 1, _id: 1 } },
+		{ $group: { _id: "$groupId", bestId: { $first: "$_id" } } },
+	]);
+	const bestIds = new Set(best.map((b) => String(b.bestId)));
+	return products.map((p) => ({ ...p, isBestPrice: bestIds.has(String(p._id)) }));
 };

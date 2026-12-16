@@ -16,11 +16,13 @@ import {
 	Minus,
 	Sparkles,
 	Store,
+	BadgeCheck,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import LoadingSpinner from "../components/LoadingSpinner";
 import ProductCard from "../components/ProductCard";
 import { getCategoryName } from "../lib/categories";
+import axios from "../lib/axios";
 
 const ProductDetailPage = () => {
 	const { id } = useParams();
@@ -31,6 +33,7 @@ const ProductDetailPage = () => {
 	const { formatPrice } = useCurrencyStore();
 
 	const [quantity, setQuantity] = useState(1);
+	const [sellers, setSellers] = useState([]);
 
 	useEffect(() => {
 		if (id) {
@@ -44,6 +47,15 @@ const ProductDetailPage = () => {
 			fetchProductsByCategory(currentProduct.category);
 		}
 	}, [currentProduct?.category, fetchProductsByCategory]);
+
+	useEffect(() => {
+		setSellers([]);
+		if (!id) return;
+		axios
+			.get(`/products/${id}/sellers`)
+			.then((res) => setSellers(res.data))
+			.catch(() => setSellers([])); // comparison is extra - the page works without it
+	}, [id]);
 
 	if (loading && !currentProduct) {
 		return <LoadingSpinner />;
@@ -221,6 +233,52 @@ const ProductDetailPage = () => {
 							</button>
 						</div>
 					</div>
+
+					{/* Other sellers (same item matched by the AI service) */}
+					{sellers.length > 1 && (
+						<div className='mt-8 border-t border-gray-200 pt-6'>
+							<h3 className='text-sm font-semibold text-gray-900'>
+								Compare sellers <span className='font-normal text-gray-500'>({sellers.length})</span>
+							</h3>
+							<ul className='mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200'>
+								{sellers.map((s) => {
+									const isThis = s._id === currentProduct._id;
+									const out = !(s.stock > 0);
+									return (
+										<li key={s._id} className={`flex items-center gap-3 px-4 py-3 ${isThis ? "bg-gray-50" : ""}`}>
+											<img src={s.image} alt={s.name} className='h-10 w-10 rounded-md object-cover' />
+											<div className='min-w-0 flex-1'>
+												<p className='truncate text-sm font-medium text-gray-900'>
+													{s.vendor?.name || "Wardrobe"}
+													{isThis && (
+														<span className='ml-2 rounded-full bg-gray-200 px-2 py-0.5 text-[11px] font-medium text-gray-600'>
+															You're viewing
+														</span>
+													)}
+												</p>
+												<p className={`text-xs ${out ? "text-red-600" : "text-gray-500"}`}>
+													{out ? "Out of stock" : `${s.stock} in stock`}
+												</p>
+											</div>
+											{s.isBestPrice && (
+												<span className='flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800'>
+													<BadgeCheck size={13} /> Best price
+												</span>
+											)}
+											<p className={`w-20 text-right text-sm font-semibold ${out ? "text-gray-400 line-through" : "text-gray-900"}`}>
+												{formatPrice(s.price)}
+											</p>
+											{!isThis && (
+												<Link to={`/product/${s._id}`} className='text-xs font-medium text-brand-600 hover:underline'>
+													View
+												</Link>
+											)}
+										</li>
+									);
+								})}
+							</ul>
+						</div>
+					)}
 
 					{/* Perks */}
 					<div className='mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-gray-200 pt-6'>

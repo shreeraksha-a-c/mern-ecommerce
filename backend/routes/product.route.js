@@ -20,7 +20,8 @@ import {
 	getLowStockProducts,	
 	getTrendInsights,
 	getMyTrendInsights,
-	getProductById
+	getProductById,
+	getProductSellers,
 } from "../controllers/product.controller.js";
 import { adminRoute, optionalAuth, protectRoute, vendorRoute } from "../middleware/auth.middleware.js";
 
@@ -43,6 +44,7 @@ router.get("/vendor/mine", protectRoute, vendorRoute, getMyVendorProducts);
 router.put("/vendor/:id", protectRoute, vendorRoute, updateVendorProduct);
 router.delete("/vendor/:id", protectRoute, vendorRoute, deleteVendorProduct);
 router.get("/:id", getProductById); // keep below every other single-segment GET above
+router.get("/:id/sellers", getProductSellers);
 router.post("/", protectRoute, adminRoute, createProduct);
 router.put("/:id", protectRoute, adminRoute, updateProduct);
 router.patch("/:id/stock", protectRoute, adminRoute, updateStock); // must stay above "/:id"

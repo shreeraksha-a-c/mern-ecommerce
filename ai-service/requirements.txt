@@ -2,3 +2,6 @@ flask
 pymongo
 pandas
 python-dotenv
+sentence-transformers
+requests
+pillow

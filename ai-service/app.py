@@ -6,6 +6,7 @@ import pandas as pd
 from dotenv import load_dotenv
 from flask import Flask, jsonify
 from pymongo import MongoClient
+from matcher import create_matcher_blueprint
 
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))  # reuse the root .env
 
@@ -20,7 +21,7 @@ client = MongoClient(os.environ["MONGO_URI"])
 db = client.get_default_database(default="test")  # same default db as Mongoose
 
 app = Flask(__name__)
-
+app.register_blueprint(create_matcher_blueprint(db))
 
 def load_orders(now):
     """One row per order line in the window, ignoring cancelled/refunded orders."""

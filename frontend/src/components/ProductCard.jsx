@@ -50,10 +50,19 @@ const ProductCard = ({ product }) => {
 					loading='lazy'
 				/>
 
-				{product.isFeatured && (
-					<span className='absolute left-3 top-3 bg-white/90 px-2 py-1 text-[10px] font-medium uppercase tracking-[0.2em] text-gray-900'>
-						Featured
-					</span>
+				{(product.isFeatured || product.isBestPrice) && (
+					<div className='absolute left-3 top-3 flex flex-col items-start gap-1.5'>
+						{product.isBestPrice && (
+							<span className='bg-emerald-600 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-white'>
+								Best price
+							</span>
+						)}
+						{product.isFeatured && (
+							<span className='bg-white/90 px-2 py-1 text-[10px] font-medium uppercase tracking-[0.2em] text-gray-900'>
+								Featured
+							</span>
+						)}
+					</div>
 				)}
 
 				{isOutOfStock ? (
