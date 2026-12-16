@@ -4,6 +4,7 @@ import { Users, Package, ShoppingCart, DollarSign } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import LoadingSpinner from "./LoadingSpinner";
 import { useCurrencyStore } from "../stores/useCurrencyStore";
+import DiscountsTab from "../components/DiscountsTab";
 
 const CHART_COLOR = "#4f46e5"; // brand-600, validated against the white surface
 // "2026-10-29" -> "29 Oct"
