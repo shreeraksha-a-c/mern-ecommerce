@@ -32,6 +32,11 @@ RESTOCK_TARGET_DAYS = 30    # restock enough for this many days of sales
 def _sell_through(days):
     return "more than a year" if days > 365 else f"about {days:.0f} days"
 
+def _runs_out(days):
+    if days < 1:
+        return "less than a day"
+    rounded = round(days)
+    return f"about {rounded} day" + ("" if rounded == 1 else "s")
 
 def _non_moving_rule(row):
     stock = int(row["stock"])
@@ -99,7 +104,7 @@ def recommend_discounts(classified, now):
                     "days_of_stock": round(days, 1),
                     "suggested_restock_units": max(need, 0),
                     "reason": (f"Sells {row['units_per_day']:.1f} a day with {stock} left: "
-                               f"runs out in about {days:.0f} days"),
+                               f"runs out in {_runs_out(days)}"),
                 })
             continue
 

@@ -222,7 +222,7 @@ const DiscountsTab = () => {
 													<span className='font-semibold text-gray-900'>{formatPrice(s.suggested_price)}</span>
 												</p>
 											</td>
-											<td className='px-5 py-3 text-gray-600'>
+											<td className='min-w-[16rem] px-5 py-3 text-gray-600'>
 												<ul className='space-y-0.5'>
 													{s.reasons.map((reason) => (
 														<li key={reason}>{reason}</li>
