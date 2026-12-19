@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import { passwordError } from "../lib/passwordRules.js";
 import crypto from "crypto";
 import { sendMail } from "../lib/mailer.js";
+import { sendWelcomeEmail, sendPasswordChangedEmail, sendAccountDeletedEmail } from "../lib/accountEmails.js";
 
 const generateTokens = (userId) => {
 	const accessToken = jwt.sign({ userId }, process.env.ACCESS_TOKEN_SECRET, {
@@ -53,6 +54,8 @@ export const signup = async (req, res) => {
 		await storeRefreshToken(user._id, refreshToken);
 
 		setCookies(res, accessToken, refreshToken);
+
+		sendWelcomeEmail(user);
 
 		res.status(201).json({
 			_id: user._id,
@@ -152,6 +155,7 @@ export const getProfile = async (req, res) => {
 export const deleteAccount = async (req, res) => {
 	try {
 		await User.findByIdAndDelete(req.user._id);
+		sendAccountDeletedEmail(req.user); // still has name/email/role from the request
 		await redis.del(`refresh_token:${req.user._id}`);
 
 		res.clearCookie("accessToken");
@@ -177,6 +181,8 @@ export const vendorSignup = async (req, res) => {
 		const { accessToken, refreshToken } = generateTokens(user._id);
 		await storeRefreshToken(user._id, refreshToken);
 		setCookies(res, accessToken, refreshToken);
+
+		sendWelcomeEmail(user);
 
 		res.status(201).json({
 			_id: user._id,
@@ -233,6 +239,7 @@ export const changePassword = async (req, res) => {
 
 		user.password = newPassword; // hashed by the pre-save hook
 		await user.save();
+		sendPasswordChangedEmail(user);
 
 		res.json({ message: "Password updated" });
 	} catch (error) {
@@ -294,6 +301,7 @@ export const resetPassword = async (req, res) => {
 		user.resetPasswordToken = undefined; // one-time use
 		user.resetPasswordExpires = undefined;
 		await user.save();
+		sendPasswordChangedEmail(user);
 
 		await redis.del(`refresh_token:${user._id}`); // log out any other sessions
 		res.json({ message: "Password updated. You can now log in." });

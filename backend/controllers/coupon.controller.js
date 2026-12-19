@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Coupon from "../models/coupon.model.js";
 import User from "../models/user.model.js";
+import { sendCouponAssignedEmails } from "../lib/accountEmails.js";
 
 // GET /api/coupons  (customer) - the customer's own active coupon, if any
 export const getCoupon = async (req, res) => {
@@ -144,7 +145,7 @@ export const createCoupon = async (req, res) => {
 			expirationDate,
 			userIds: [...new Set(userIds)],
 		});
-
+		sendCouponAssignedEmails(coupon);
 		res.status(201).json(coupon);
 	} catch (error) {
 		console.log("Error in createCoupon controller", error.message);

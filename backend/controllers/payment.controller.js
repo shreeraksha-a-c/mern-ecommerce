@@ -4,6 +4,7 @@ import Product from "../models/product.model.js";
 import { stripe } from "../lib/stripe.js";
 import User from "../models/user.model.js";
 import { notifyOrder } from "../lib/orderEmails.js";
+import { sendInvoiceEmail, sendRewardCouponEmail } from "../lib/accountEmails.js";
 
 import {
 	BASE_CURRENCY,
@@ -281,6 +282,7 @@ async function createOrderFromSession(session) {
 	await User.findByIdAndUpdate(session.metadata.userId, { appliedCouponCode: null });
 
 	notifyOrder(order, "placed");
+	sendInvoiceEmail(order, session.metadata.couponCode);
 	return { order, created: true };
 }
 
@@ -335,6 +337,6 @@ async function createNewCoupon(userId) {
 	});
 
 	await newCoupon.save();
-
+	sendRewardCouponEmail(userId, newCoupon);
 	return newCoupon;
 }

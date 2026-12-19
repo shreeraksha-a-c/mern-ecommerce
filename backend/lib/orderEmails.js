@@ -2,10 +2,10 @@ import User from "../models/user.model.js";
 import Product from "../models/product.model.js";
 import { sendMail } from "./mailer.js";
 
-const esc = (s = "") =>
+export const esc = (s = "") =>
 	String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const money = (amount, currency) => {
+export const money = (amount, currency) => {
 	try {
 		return new Intl.NumberFormat("en-IN", { style: "currency", currency: currency || "INR" }).format(amount);
 	} catch {
