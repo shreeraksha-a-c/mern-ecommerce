@@ -261,6 +261,7 @@ export const forgotPassword = async (req, res) => {
 
 		const link = `${process.env.CLIENT_URL || "http://localhost:5173"}/reset-password/${token}`;
 		await sendMail({
+			from: "noreply",
 			to: user.email,
 			subject: "Reset your Wardrobe password",
 			text: `Hi ${user.name},\n\nUse this link to set a new password (valid for 15 minutes):\n${link}\n\nIf you didn't ask for this, you can ignore this email.`,

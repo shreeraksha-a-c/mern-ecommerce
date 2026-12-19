@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import Order from "../models/order.model.js";
 import { stripe } from "../lib/stripe.js";
 import Product from "../models/product.model.js";
+import { notifyOrder } from "../lib/orderEmails.js";
 
 // statuses an admin can set manually ("refunded" is only set by the refund flow)
 const ADMIN_STATUSES = ["processing", "shipped", "delivered", "cancelled"];
@@ -19,8 +20,9 @@ const refundAndRestock = async (order, finalStatus) => {
             Product.findByIdAndUpdate(line.product, { $inc: { stock: line.quantity } })
         )
     );
-    order.status = finalStatus;
+	order.status = finalStatus;
     await order.save();
+    notifyOrder(order, finalStatus); // "cancelled" or "refunded"
 };
 
 // GET /api/orders/my  -> logged-in customer's order history
@@ -129,8 +131,10 @@ export const updateOrderStatus = async (req, res) => {
 		if (status === "cancelled") {
 			await refundAndRestock(order, "cancelled"); // cancelling a paid order = refund + restock
 		} else {
+			const changed = order.status !== status;
 			order.status = status;
 			await order.save();
+			if (changed) notifyOrder(order, status); // shipped / delivered (processing has no email)
 		}
 		res.json(order);
 	} catch (error) {
@@ -245,8 +249,10 @@ export const vendorUpdateOrderStatus = async (req, res) => {
 			return res.status(400).json({ message: `${order.status} orders cannot be changed` });
 		}
 
+		const changed = order.status !== status;
 		order.status = status;
 		await order.save();
+		if (changed) notifyOrder(order, status);
 
 		res.json(order);
 	} catch (error) {
