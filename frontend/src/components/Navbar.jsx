@@ -266,14 +266,6 @@ const Navbar = () => {
 												<Package size={16} className='text-gray-500' />
 												My Orders
 											</Link>
-											<Link
-												to='/wishlist'
-												onClick={() => setUserMenuOpen(false)}
-												className='flex items-center gap-2.5 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 transition'
-											>
-												<Heart size={16} className='text-gray-500' />
-												Saved Wishlist
-											</Link>
 
 											{isVendor && (
 												<Link

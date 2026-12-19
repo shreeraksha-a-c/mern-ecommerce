@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { useCouponStore } from "../stores/useCouponStore";
 import { useUserAdminStore } from "../stores/useUserAdminStore";
 import LoadingSpinner from "./LoadingSpinner";
 
-const emptyForm = { code: "", discountPercentage: "", expirationDate: "", userId: "", isActive: true };
+const emptyForm = { code: "", discountPercentage: "", expirationDate: "", userIds: [], isActive: true };
 
 // ISO string -> yyyy-mm-dd in local time, for <input type="date">
 const toDateInput = (iso) => {
@@ -36,9 +36,38 @@ const CouponsTab = () => {
 
 	const usersById = useMemo(() => Object.fromEntries(users.map((u) => [u._id, u])), [users]);
 
+	const customers = useMemo(() => users.filter((u) => u.role === "customer"), [users]);
+
+	const toggleCustomer = (id) =>
+		setForm((f) => ({
+			...f,
+			userIds: f.userIds.includes(id) ? f.userIds.filter((x) => x !== id) : [...f.userIds, id],
+		}));
+
+	const [appliesOpen, setAppliesOpen] = useState(false);
+	const appliesRef = useRef(null);
+
+	// close the "Applies to" dropdown when clicking anywhere outside it
+	useEffect(() => {
+		if (!appliesOpen) return;
+		const close = (e) => {
+			if (!appliesRef.current?.contains(e.target)) setAppliesOpen(false);
+		};
+		document.addEventListener("mousedown", close);
+		return () => document.removeEventListener("mousedown", close);
+	}, [appliesOpen]);
+
+	const appliesLabel =
+		form.userIds.length === 0
+			? "General (all customers)"
+			: form.userIds.length === 1
+				? usersById[form.userIds[0]]?.name || "1 customer"
+				: `${form.userIds.length} customers`;
+
 	const resetForm = () => {
 		setForm(emptyForm);
 		setEditingId(null);
+		setAppliesOpen(false);
 	};
 
 	const startEdit = (c) => {
@@ -47,7 +76,7 @@ const CouponsTab = () => {
 			code: c.code,
 			discountPercentage: String(c.discountPercentage),
 			expirationDate: toDateInput(c.expirationDate),
-			userId: c.userId || "",
+			userIds: c.userIds || [],
 			isActive: c.isActive,
 		});
 	};
@@ -61,7 +90,7 @@ const CouponsTab = () => {
 
 		const ok = editingId
 			? await updateCoupon(editingId, { ...base, isActive: form.isActive })
-			: await createCoupon({ ...base, code: form.code.trim(), userId: form.userId || undefined });
+			: await createCoupon({ ...base, code: form.code.trim(), userIds: form.userIds });
 
 		setSubmitting(false);
 		if (ok) resetForm();
@@ -120,21 +149,49 @@ const CouponsTab = () => {
 							className='input'
 						/>
 					</div>
-					<div>
+						<div className='relative' ref={appliesRef}>
 						<label className='mb-1 block text-xs font-medium text-gray-600'>Applies to</label>
-						<select
+						<button
+							type='button'
 							disabled={!!editingId}
-							value={form.userId}
-							onChange={(e) => setForm({ ...form, userId: e.target.value })}
-							className='input disabled:bg-gray-100'
+							onClick={() => setAppliesOpen((o) => !o)}
+							className='input flex items-center justify-between gap-2 text-left disabled:bg-gray-100'
 						>
-							<option value=''>General (all customers)</option>
-							{users.map((u) => (
-								<option key={u._id} value={u._id}>
-									{u.name} ({u.email})
-								</option>
-							))}
-						</select>
+							<span className='truncate'>{appliesLabel}</span>
+							<ChevronDown size={16} className={`shrink-0 text-gray-400 transition ${appliesOpen ? "rotate-180" : ""}`} />
+						</button>
+
+						{appliesOpen && (
+							<div className='absolute right-0 z-20 mt-1 w-72 max-w-[90vw] rounded-lg border border-gray-200 bg-white shadow-lg'>
+								<label className='flex cursor-pointer items-center gap-3 border-b border-gray-100 px-3 py-2 text-sm hover:bg-gray-50'>
+									<input
+										type='radio'
+										checked={form.userIds.length === 0}
+										onChange={() => setForm({ ...form, userIds: [] })}
+									/>
+									<span className='font-medium text-gray-900'>General (all customers)</span>
+								</label>
+								<div className='max-h-56 overflow-y-auto'>
+									{customers.map((u) => (
+										<label
+											key={u._id}
+											className='flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-gray-50'
+										>
+											<input
+												type='checkbox'
+												checked={form.userIds.includes(u._id)}
+												onChange={() => toggleCustomer(u._id)}
+											/>
+											<span className='min-w-0'>
+												<span className='block truncate text-gray-900'>{u.name}</span>
+												<span className='block truncate text-xs text-gray-500'>{u.email}</span>
+											</span>
+										</label>
+									))}
+									{customers.length === 0 && <p className='px-3 py-4 text-sm text-gray-500'>No customers yet.</p>}
+								</div>
+							</div>
+						)}
 					</div>
 				</div>
 
@@ -182,7 +239,11 @@ const CouponsTab = () => {
 						<tbody className='divide-y divide-gray-100 bg-white'>
 							{coupons.map((c) => {
 								const status = getStatus(c);
-								const assigned = c.userId ? usersById[c.userId] : null;
+								const assigned = c.userId
+									? usersById[c.userId]?.name || "Unknown user"
+									: c.userIds?.length
+										? c.userIds.map((id) => usersById[id]?.name || "Unknown").join(", ")
+										: "General";
 								return (
 									<tr key={c._id} className='hover:bg-gray-50/75'>
 										<td className='px-5 py-3 font-mono font-bold text-gray-900'>{c.code}</td>
@@ -196,7 +257,12 @@ const CouponsTab = () => {
 											</span>
 										</td>
 										<td className='px-5 py-3 text-gray-600'>
-											{c.userId ? (assigned ? `${assigned.name} (${assigned.email})` : "Unknown user") : "General"}
+											{assigned}
+											{c.userIds?.length > 0 && (
+												<span className='ml-1 text-xs text-gray-400'>
+													({c.usedBy?.length || 0}/{c.userIds.length} used)
+												</span>
+											)}
 										</td>
 										<td className='whitespace-nowrap px-5 py-3 text-right'>
 											<button

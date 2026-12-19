@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Loader } from "lucide-react";
 import { useUserStore } from "../stores/useUserStore";
 import AuthLayout from "../components/AuthLayout";
+import PasswordInput from "../components/PasswordInput";
 
 const LoginPage = () => {
 	const [email, setEmail] = useState("");
@@ -46,12 +47,16 @@ const LoginPage = () => {
 				</div>
 
 				<div>
-					<label htmlFor='password' className='label'>
-						Password
-					</label>
-					<input
+					<div className='flex items-center justify-between'>
+						<label htmlFor='password' className='label'>
+							Password
+						</label>
+						<Link to='/forgot-password' className='text-xs font-medium text-brand-600 hover:text-brand-700'>
+							Forgot password?
+						</Link>
+					</div>
+					<PasswordInput
 						id='password'
-						type='password'
 						autoComplete='current-password'
 						required
 						value={password}

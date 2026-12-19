@@ -15,11 +15,18 @@ export const getCoupon = async (req, res) => {
 
 // shared lookup used by validate/apply: a coupon is usable by req.user if it's
 // either assigned to them specifically, or a general coupon (no userId)
+// a coupon is usable by this user if it's theirs (reward), they're one of its selected customers,
+// or it's general (no customers set) - and they haven't already used it
 const findUsableCoupon = async (code, userId) => {
 	return Coupon.findOne({
 		code,
 		isActive: true,
-		$or: [{ userId }, { userId: null }, { userId: { $exists: false } }],
+		usedBy: { $ne: userId },
+		$or: [
+			{ userId },
+			{ userIds: userId },
+			{ userId: null, $or: [{ userIds: { $exists: false } }, { userIds: { $size: 0 } }] },
+		],
 	});
 };
 
@@ -104,7 +111,7 @@ export const removeCoupon = async (req, res) => {
 // omit userId to create a general coupon any customer can apply
 export const createCoupon = async (req, res) => {
 	try {
-		const { code, discountPercentage, expirationDate, userId } = req.body;
+		const { code, discountPercentage, expirationDate, userIds = [] } = req.body;
 
 		if (!code || discountPercentage === undefined || !expirationDate) {
 			return res.status(400).json({ message: "code, discountPercentage and expirationDate are required" });
@@ -115,12 +122,14 @@ export const createCoupon = async (req, res) => {
 		if (Number.isNaN(new Date(expirationDate).getTime())) {
 			return res.status(400).json({ message: "expirationDate is not a valid date" });
 		}
-		if (userId && !mongoose.isValidObjectId(userId)) {
-			return res.status(400).json({ message: "Invalid userId" });
+		if (!Array.isArray(userIds) || !userIds.every((id) => mongoose.isValidObjectId(id))) {
+			return res.status(400).json({ message: "Invalid customer list" });
 		}
-		if (userId) {
-			const user = await User.findById(userId);
-			if (!user) return res.status(404).json({ message: "User not found" });
+		if (userIds.length) {
+			const found = await User.countDocuments({ _id: { $in: userIds }, role: "customer" });
+			if (found !== new Set(userIds).size) {
+				return res.status(400).json({ message: "Coupons can only be assigned to customers" });
+			}
 		}
 
 		const normalizedCode = String(code).trim().toUpperCase();
@@ -133,7 +142,7 @@ export const createCoupon = async (req, res) => {
 			code: normalizedCode,
 			discountPercentage,
 			expirationDate,
-			userId: userId || undefined,
+			userIds: [...new Set(userIds)],
 		});
 
 		res.status(201).json(coupon);

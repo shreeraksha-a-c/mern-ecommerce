@@ -17,6 +17,9 @@ import {
 	CheckCircle,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import PasswordInput from "../components/PasswordInput";
+import { PasswordChecklist, PasswordMatch } from "../components/PasswordHints";
+import { isStrongPassword } from "../lib/passwordRules";
 
 const ProfilePage = () => {
 	const { user, updateProfile, changePassword, deleteAccount, loading } = useUserStore();
@@ -66,6 +69,12 @@ const ProfilePage = () => {
 
 	const handlePasswordSubmit = async (e) => {
 		e.preventDefault();
+		if (!isStrongPassword(passwordData.newPassword)) {
+			return toast.error("Please choose a stronger password");
+		}
+		if (passwordData.newPassword !== passwordData.confirmPassword) {
+			return toast.error("Passwords don't match");
+		}
 		const success = await changePassword(passwordData);
 		if (success) {
 			setPasswordData({ currentPassword: "", newPassword: "", confirmPassword: "" });
@@ -347,53 +356,43 @@ const ProfilePage = () => {
 									<label htmlFor='currentPassword' className='label'>
 										Current Password
 									</label>
-									<input
+									<PasswordInput
 										id='currentPassword'
-										type='password'
 										required
 										placeholder='••••••••'
 										value={passwordData.currentPassword}
-										onChange={(e) =>
-											setPasswordData({ ...passwordData, currentPassword: e.target.value })
-										}
-										className='input'
+										onChange={(e) => setPasswordData({ ...passwordData, currentPassword: e.target.value })}
 									/>
 								</div>
 
 								<div>
 									<label htmlFor='newPassword' className='label'>
-										New Password (min 6 characters)
+										New Password
 									</label>
-									<input
+									<PasswordInput
 										id='newPassword'
-										type='password'
 										required
-										minLength={6}
+										autoComplete='new-password'
 										placeholder='••••••••'
 										value={passwordData.newPassword}
-										onChange={(e) =>
-											setPasswordData({ ...passwordData, newPassword: e.target.value })
-										}
-										className='input'
+										onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
 									/>
+									<PasswordChecklist password={passwordData.newPassword} />
 								</div>
 
 								<div>
 									<label htmlFor='confirmPassword' className='label'>
 										Confirm New Password
 									</label>
-									<input
+									<PasswordInput
 										id='confirmPassword'
-										type='password'
 										required
-										minLength={6}
+										autoComplete='new-password'
 										placeholder='••••••••'
 										value={passwordData.confirmPassword}
-										onChange={(e) =>
-											setPasswordData({ ...passwordData, confirmPassword: e.target.value })
-										}
-										className='input'
+										onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
 									/>
+									<PasswordMatch password={passwordData.newPassword} confirm={passwordData.confirmPassword} />
 								</div>
 
 								<button type='submit' disabled={loading} className='btn-primary mt-2'>

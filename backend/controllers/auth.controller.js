@@ -1,6 +1,9 @@
 import { redis } from "../lib/redis.js";
 import User from "../models/user.model.js";
 import jwt from "jsonwebtoken";
+import { passwordError } from "../lib/passwordRules.js";
+import crypto from "crypto";
+import { sendMail } from "../lib/mailer.js";
 
 const generateTokens = (userId) => {
 	const accessToken = jwt.sign({ userId }, process.env.ACCESS_TOKEN_SECRET, {
@@ -36,6 +39,8 @@ const setCookies = (res, accessToken, refreshToken) => {
 export const signup = async (req, res) => {
 	const { email, password, name } = req.body;
 	try {
+		const pwError = passwordError(password);
+		if (pwError) return res.status(400).json({ message: pwError });
 		const userExists = await User.findOne({ email });
 
 		if (userExists) {
@@ -161,6 +166,8 @@ export const deleteAccount = async (req, res) => {
 export const vendorSignup = async (req, res) => {
 	const { email, password, name } = req.body;
 	try {
+		const pwError = passwordError(password);
+		if (pwError) return res.status(400).json({ message: pwError });
 		const userExists = await User.findOne({ email });
 		if (userExists) {
 			return res.status(400).json({ message: "User already exists" });
@@ -216,9 +223,8 @@ export const changePassword = async (req, res) => {
 		if (!currentPassword || !newPassword) {
 			return res.status(400).json({ message: "currentPassword and newPassword are required" });
 		}
-		if (newPassword.length < 6) {
-			return res.status(400).json({ message: "New password must be at least 6 characters long" });
-		}
+		const pwError = passwordError(newPassword);
+		if (pwError) return res.status(400).json({ message: pwError });
 
 		const user = await User.findById(req.user._id);
 		if (!(await user.comparePassword(currentPassword))) {
@@ -231,6 +237,67 @@ export const changePassword = async (req, res) => {
 		res.json({ message: "Password updated" });
 	} catch (error) {
 		console.log("Error in changePassword controller", error.message);
+		res.status(500).json({ message: "Server error", error: error.message });
+	}
+};
+
+const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
+
+// POST /api/auth/forgot-password  body: { email } - emails a one-time reset link (valid 15 min)
+export const forgotPassword = async (req, res) => {
+	// same reply whether or not the account exists, so nobody can probe which emails are registered
+	const GENERIC = { message: "If an account exists for that email, a reset link has been sent." };
+	try {
+		const email = String(req.body.email || "").trim();
+		if (!email) return res.status(400).json({ message: "Email is required" });
+
+		const user = await User.findOne({ email });
+		if (!user) return res.json(GENERIC);
+
+		const token = crypto.randomBytes(32).toString("hex");
+		user.resetPasswordToken = hashToken(token); // only the hash is stored
+		user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
+		await user.save({ validateBeforeSave: false });
+
+		const link = `${process.env.CLIENT_URL || "http://localhost:5173"}/reset-password/${token}`;
+		await sendMail({
+			to: user.email,
+			subject: "Reset your Wardrobe password",
+			text: `Hi ${user.name},\n\nUse this link to set a new password (valid for 15 minutes):\n${link}\n\nIf you didn't ask for this, you can ignore this email.`,
+			html: `<p>Hi ${user.name},</p><p>Click below to set a new password. The link is valid for 15 minutes.</p><p><a href="${link}">Reset my password</a></p><p>If you didn't ask for this, you can ignore this email.</p>`,
+		});
+
+		res.json(GENERIC);
+	} catch (error) {
+		console.log("Error in forgotPassword controller", error.message);
+		res.status(500).json({ message: "Could not send the reset email. Please try again." });
+	}
+};
+
+// POST /api/auth/reset-password/:token  body: { password }
+export const resetPassword = async (req, res) => {
+	try {
+		const { password } = req.body;
+		const pwError = passwordError(password);
+		if (pwError) return res.status(400).json({ message: pwError });
+
+		const user = await User.findOne({
+			resetPasswordToken: hashToken(req.params.token),
+			resetPasswordExpires: { $gt: new Date() },
+		});
+		if (!user) {
+			return res.status(400).json({ message: "This reset link is invalid or has expired. Please request a new one." });
+		}
+
+		user.password = password; // hashed by the pre-save hook
+		user.resetPasswordToken = undefined; // one-time use
+		user.resetPasswordExpires = undefined;
+		await user.save();
+
+		await redis.del(`refresh_token:${user._id}`); // log out any other sessions
+		res.json({ message: "Password updated. You can now log in." });
+	} catch (error) {
+		console.log("Error in resetPassword controller", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });
 	}
 };

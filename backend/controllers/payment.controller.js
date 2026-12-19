@@ -13,11 +13,18 @@ import {
 } from "../lib/currencies.js";
 
 // same "which coupons can this user use" rule as coupon.controller.js
+// a coupon is usable by this user if it's theirs (reward), they're one of its selected customers,
+// or it's general (no customers set) - and they haven't already used it
 const findUsableCoupon = async (code, userId) => {
 	return Coupon.findOne({
 		code,
 		isActive: true,
-		$or: [{ userId }, { userId: null }, { userId: { $exists: false } }],
+		usedBy: { $ne: userId },
+		$or: [
+			{ userId },
+			{ userIds: userId },
+			{ userId: null, $or: [{ userIds: { $exists: false } }, { userIds: { $size: 0 } }] },
+		],
 	});
 };
 
@@ -253,12 +260,12 @@ async function createOrderFromSession(session) {
 		await Product.findByIdAndUpdate(item.id, { stock: Math.max(0, dbProduct.stock - item.quantity) });
 	}
 
-	// a user-specific coupon is single-use
 	if (session.metadata.couponCode) {
-		await Coupon.findOneAndUpdate(
-			{ code: session.metadata.couponCode, userId: session.metadata.userId },
-			{ isActive: false }
-		);
+		const { couponCode: code, userId } = session.metadata;
+		// personal reward coupon: single use
+		await Coupon.updateOne({ code, userId }, { isActive: false });
+		// coupon for selected customers: once per customer
+		await Coupon.updateOne({ code, userIds: userId }, { $addToSet: { usedBy: userId } });
 	}
 
 	// big orders earn a reward coupon, only after payment actually succeeded

@@ -29,6 +29,9 @@ const couponSchema = new mongoose.Schema(
 			type: mongoose.Schema.Types.ObjectId,
 			ref: "User",
 		},
+		// admin coupons for selected customers; empty = general. Each of them can use it once.
+		userIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+		usedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
 	},
 	{
 		timestamps: true,

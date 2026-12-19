@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Loader, ShoppingBag, Store } from "lucide-react";
+import { Check, Loader, ShoppingBag, Store, X } from "lucide-react";
+import toast from "react-hot-toast";
+import { PASSWORD_RULES, isStrongPassword } from "../lib/passwordRules";
 import { useUserStore } from "../stores/useUserStore";
 import AuthLayout from "../components/AuthLayout";
+import PasswordInput from "../components/PasswordInput";
 
 const fields = [
 	{ id: "name", label: "Full name", type: "text", autoComplete: "name", placeholder: "John Doe" },
@@ -30,6 +33,9 @@ const SignUpPage = () => {
 
 	const handleSubmit = (e) => {
 		e.preventDefault();
+		if (!isStrongPassword(formData.password)) {
+			return toast.error("Please choose a stronger password");
+		}
 		if (accountType === "vendor") {
 			vendorSignup(formData);
 		} else {
@@ -40,7 +46,7 @@ const SignUpPage = () => {
 	return (
 		<AuthLayout
 			title='Create your account'
-			subtitle='Join thousands of happy shoppers and sellers.'
+			subtitle='Join thousands of happy customers and sellers.'
 			footer={
 				<>
 					Already have an account?{" "}
@@ -62,7 +68,7 @@ const SignUpPage = () => {
 					}`}
 				>
 					<ShoppingBag size={15} />
-					Shopper Account
+					Customer Account
 				</button>
 				<button
 					type='button'
@@ -79,23 +85,59 @@ const SignUpPage = () => {
 			</div>
 
 			<form onSubmit={handleSubmit} className='space-y-4'>
-				{fields.map((field) => (
-					<div key={field.id}>
-						<label htmlFor={field.id} className='label'>
-							{field.label}
-						</label>
-						<input
-							id={field.id}
-							type={field.type}
-							autoComplete={field.autoComplete}
-							required
-							value={formData[field.id]}
-							onChange={(e) => setFormData({ ...formData, [field.id]: e.target.value })}
-							className='input'
-							placeholder={field.placeholder}
-						/>
-					</div>
-				))}
+				{fields.map((field) => {
+					const Field = field.type === "password" ? PasswordInput : "input";
+					return (
+						<div key={field.id}>
+							<label htmlFor={field.id} className='label'>
+								{field.label}
+							</label>
+							<Field
+								id={field.id}
+								type={field.type}
+								autoComplete={field.autoComplete}
+								required
+								value={formData[field.id]}
+								onChange={(e) => setFormData({ ...formData, [field.id]: e.target.value })}
+								className='input'
+								placeholder={field.placeholder}
+							/>
+							{field.id === "password" && formData.password && (
+								<ul className='mt-2 space-y-1'>
+									{PASSWORD_RULES.map((rule) => {
+										const ok = rule.test(formData.password);
+										return (
+											<li
+												key={rule.label}
+												className={`flex items-center gap-1.5 text-xs ${ok ? "text-emerald-600" : "text-gray-500"}`}
+											>
+												{ok ? <Check size={13} /> : <X size={13} />}
+												{rule.label}
+											</li>
+										);
+									})}
+								</ul>
+							)}
+							{field.id === "confirmPassword" && formData.confirmPassword && (
+								<p
+									className={`mt-2 flex items-center gap-1.5 text-xs ${
+										formData.confirmPassword === formData.password ? "text-emerald-600" : "text-red-600"
+									}`}
+								>
+									{formData.confirmPassword === formData.password ? (
+										<>
+											<Check size={13} /> Passwords match
+										</>
+									) : (
+										<>
+											<X size={13} /> Passwords don't match
+										</>
+									)}
+								</p>
+							)}
+						</div>
+					);
+				})}
 
 				<button
 					type='submit'
@@ -112,7 +154,7 @@ const SignUpPage = () => {
 							Creating {accountType === "vendor" ? "seller" : "customer"} account...
 						</>
 					) : (
-						`Create ${accountType === "vendor" ? "Vendor" : "Shopper"} Account`
+						`Create ${accountType === "vendor" ? "Vendor" : "Customer"} Account`
 					)}
 				</button>
 			</form>

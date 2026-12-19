@@ -17,8 +17,10 @@ const userSchema = new mongoose.Schema(
 		password: {
 			type: String,
 			required: [true, "Password is required"],
-			minlength: [6, "Password must be at least 6 characters long"],
+			minlength: [8, "Password must be at least 8 characters long"],
 		},
+		resetPasswordToken: { type: String, select: false }, // sha256 of the emailed token
+		resetPasswordExpires: { type: Date, select: false },
 		phone: {
 			type: String,
 			trim: true,
