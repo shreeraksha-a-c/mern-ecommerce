@@ -25,6 +25,7 @@ import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
 import SupportPage from "./pages/SupportPage";
 import DialogHost from "./components/DialogHost";
+import LoadingOverlay from "./components/LoadingOverlay";
 
 import { useUserStore } from "./stores/useUserStore";
 import { useCartStore } from "./stores/useCartStore";
@@ -111,6 +112,7 @@ function App() {
 				toastOptions={{ className: "text-sm font-medium", style: { borderRadius: "10px" } }}
 			/>
 			<DialogHost />
+			<LoadingOverlay />
 		</div>
 	);
 }

@@ -4,7 +4,6 @@ import { Users, Package, ShoppingCart, Banknote } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import LoadingSpinner from "./LoadingSpinner";
 import { useCurrencyStore } from "../stores/useCurrencyStore";
-import { useEffect, useMemo, useState } from "react";
 
 const CHART_COLOR = "#4f46e5"; // brand-600, validated against the white surface
 // "2026-10-29" -> "29 Oct"
@@ -57,7 +56,7 @@ const AnalyticsTab = () => {
 		if (!range) return; // custom range not filled in yet
 		const fetchAnalyticsData = async () => {
 			try {
-				const response = await axios.get("/analytics", { params: { tz: timeZone, ...range } });
+				const response = await axios.get("/analytics", { params: { tz: timeZone, ...range }, showLoader: true });
 				setAnalyticsData(response.data.analyticsData);
 				setDailySalesData(response.data.dailySalesData);
 			} catch (error) {
