@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, Pencil, Trash2, X } from "lucide-react";
 import { useCategoryStore } from "../stores/useCategoryStore";
 import CategoryGenderPicker, { categoryGenderLabel } from "./CategoryGenderPicker";
+import { confirmDialog, promptDialog } from "../stores/useDialogStore";
 
 const CategoriesTab = () => {
 	const { categories, createCategory, renameCategory, deleteCategory } = useCategoryStore();
@@ -43,10 +44,14 @@ const CategoriesTab = () => {
 		if (ok) setEditingId(null);
 	};
 
-	const handleDelete = (cat) => {
-		if (window.confirm(`Delete the "${cat.name}" category? This cannot be undone.`)) {
-			deleteCategory(cat._id);
-		}
+	const handleDelete = async (cat) => {
+		const ok = await confirmDialog({
+			title: `Delete "${cat.name}"?`,
+			message: "This category will be removed. This can't be undone.",
+			confirmLabel: "Delete",
+			danger: true,
+		});
+		if (ok) deleteCategory(cat._id);
 	};
 
 	return (

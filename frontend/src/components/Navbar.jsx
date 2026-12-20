@@ -259,14 +259,16 @@ const Navbar = () => {
 												<UserRound size={16} className='text-gray-500' />
 												Profile & Address
 											</Link>
-											<Link
-												to='/orders'
-												onClick={() => setUserMenuOpen(false)}
-												className='flex items-center gap-2.5 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 transition'
-											>
-												<Package size={16} className='text-gray-500' />
-												My Orders
-											</Link>
+											{user?.role === "customer" && (
+												<Link
+													to='/orders'
+													onClick={() => setUserMenuOpen(false)}
+													className='flex items-center gap-2.5 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 transition'
+												>
+													<Package size={16} className='text-gray-500' />
+													My Orders
+												</Link>
+											)}
 
 											{user?.role !== "admin" && (
 												<Link

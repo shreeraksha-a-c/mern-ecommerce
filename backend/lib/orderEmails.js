@@ -43,6 +43,7 @@ export const notifyOrder = async (order, event) => {
 			(event === "cancelled" || event === "refunded") && order.paymentIntentId
 				? `A refund of ${amount} has been issued to your original payment method. It usually shows up within 5-10 business days.`
 				: `Order total: ${amount}`;
+        const reasonLine = event === "cancelled" && order.cancelReason ? `Reason from the seller: ${order.cancelReason}` : null;
 		const link = `${process.env.CLIENT_URL || "http://localhost:5173"}/orders`;
 
 		const text = [
@@ -53,6 +54,7 @@ export const notifyOrder = async (order, event) => {
 			`Order #${orderNo}`,
 			...items.map((i) => `- ${i}`),
 			"",
+            ...(reasonLine ? [reasonLine, ""] : []),
 			moneyLine,
 			"",
 			`View your orders: ${link}`,
@@ -67,7 +69,8 @@ export const notifyOrder = async (order, event) => {
 				<p>${esc(copy.line)}</p>
 				<p style="margin:16px 0 4px"><strong>Order #${orderNo}</strong></p>
 				<ul style="margin:0 0 12px;padding-left:18px">${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>
-				<p>${esc(moneyLine)}</p>
+                ${reasonLine ? `<p>${esc(reasonLine)}</p>` : ""}
+                <p>${esc(moneyLine)}</p>
 				<p><a href="${link}" style="color:#7a4b5c">View your orders</a></p>
 				<p style="color:#777;font-size:12px">- Team Wardrobe</p>
 			</div>`;

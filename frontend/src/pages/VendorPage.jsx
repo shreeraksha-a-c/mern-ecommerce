@@ -26,6 +26,7 @@ import { useCategoryStore } from "../stores/useCategoryStore";
 import toast from "react-hot-toast";
 import EditProductModal from "../components/EditProductModal";
 import GenderPicker from "../components/GenderPicker";
+import { confirmDialog, promptDialog } from "../stores/useDialogStore";
 
 const VendorPage = () => {
 	const categories = useCategoryStore((s) => s.categories);
@@ -42,8 +43,8 @@ const VendorPage = () => {
 		loading: productLoading,
 	} = useProductStore();
 
-	const { vendorOrders, fetchVendorOrders, updateVendorOrderStatus, loading: orderLoading } =
-		useOrderStore();
+	const { vendorOrders, fetchVendorOrders, updateVendorOrderStatus, vendorCancelOrder, 
+		loading: orderLoading } = useOrderStore();
 
 	const [activeTab, setActiveTab] = useState("products");
 	const [showAddModal, setShowAddModal] = useState(false);
@@ -90,7 +91,7 @@ const VendorPage = () => {
 		});
 
 		if (success) {
-			setNewProduct({ name: "", description: "", price: "", category: "", stock: "10", image: "", genders: ["women", "men", "kids"] });			
+			setNewProduct({ name: "", description: "", price: "", category: "", stock: "10", image: "", genders: ["women", "men"] });			
 			setShowAddModal(false);
 			fetchLowStockProducts(5);
 		}
@@ -266,10 +267,14 @@ const VendorPage = () => {
 													<Pencil size={16} />
 												</button>
 												<button
-													onClick={() => {
-														if (confirm(`Delete "${p.name}"?`)) {
-															deleteVendorProduct(p._id);
-														}
+													onClick={async () => {
+														const ok = await confirmDialog({
+															title: "Delete product?",
+															message: `"${p.name}" will be removed from your store. This can't be undone.`,
+															confirmLabel: "Delete",
+															danger: true,
+														});
+														if (ok) deleteVendorProduct(p._id);
 													}}
 													className='rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600'
 												>
@@ -311,8 +316,28 @@ const VendorPage = () => {
 										<span className='rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-semibold text-blue-700'>
 											Status: {order.status}
 										</span>
-										{order.status !== "delivered" && order.status !== "cancelled" && (
+											{!["delivered", "cancelled", "refunded"].includes(order.status) && (
 											<div className='flex items-center gap-2'>
+												{order.status === "processing" && (
+													<button
+														onClick={async () => {
+															const reason = await promptDialog({
+																title: "Cancel this order?",
+																message:
+																	"The customer will get a full refund and the items go back into stock. Tell them why - they'll see this in their email.",
+																placeholder: "e.g. This item is no longer available",
+																confirmLabel: "Cancel order",
+																cancelLabel: "Keep order",
+																required: true,
+																danger: true,
+															});
+															if (reason) vendorCancelOrder(order._id, reason);
+														}}
+														className='rounded-lg border border-red-200 px-3 py-1 text-xs font-semibold text-red-600 hover:bg-red-50'
+													>
+														Cancel order
+													</button>
+												)}
 												{order.status !== "shipped" && (
 													<button
 														onClick={() => updateVendorOrderStatus(order._id, "shipped")}

@@ -15,6 +15,8 @@ import {
 	RotateCcw,
 } from "lucide-react";
 import LoadingSpinner from "../components/LoadingSpinner";
+import ReturnRequestModal from "../components/ReturnRequestModal";
+import { confirmDialog } from "../stores/useDialogStore";
 
 const statusConfig = {
 	processing: {
@@ -44,17 +46,33 @@ const statusConfig = {
 	},
 };
 
+const RETURN_DAYS = 7;
+const DAY = 24 * 60 * 60 * 1000;
+const RETURN_BADGE = {
+	requested: { label: "Return requested", className: "bg-amber-50 text-amber-700 border border-amber-200" },
+	approved: { label: "Return approved", className: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
+	rejected: { label: "Return declined", className: "bg-red-50 text-red-700 border border-red-200" },
+};
+
 const OrdersPage = () => {
-	const { orders, fetchMyOrders, cancelOrder, loading } = useOrderStore();
+	const { orders, fetchMyOrders, cancelOrder, requestReturn, loading } = useOrderStore();
 	const { formatPrice, formatDate } = useCurrencyStore();
 	const [cancellingId, setCancellingId] = useState(null);
+	const [returnFor, setReturnFor] = useState(null);
 
 	useEffect(() => {
 		fetchMyOrders();
 	}, [fetchMyOrders]);
 
 	const handleCancel = async (orderId) => {
-		if (window.confirm("Are you sure you want to cancel this order? This action cannot be undone.")) {
+		const ok = await confirmDialog({
+			title: "Cancel this order?",
+			message: "You'll get a full refund to your original payment method. This can't be undone.",
+			confirmLabel: "Cancel order",
+			cancelLabel: "Keep order",
+			danger: true,
+		});
+		if (ok) {
 			setCancellingId(orderId);
 			await cancelOrder(orderId);
 			setCancellingId(null);
@@ -101,6 +119,10 @@ const OrdersPage = () => {
 						const StatusIcon = statusInfo.icon;
 						const canCancel = order.status === "processing";
 
+						const rr = order.returnRequest;
+						const deliveredAt = new Date(order.deliveredAt || order.updatedAt).getTime();
+						const canReturn = order.status === "delivered" && !rr?.status && Date.now() - deliveredAt <= RETURN_DAYS * DAY;
+
 						return (
 							<div key={order._id} className='card overflow-hidden transition shadow-sm hover:shadow-md'>
 								{/* Header */}
@@ -139,8 +161,27 @@ const OrdersPage = () => {
 												{cancellingId === order._id ? "Cancelling..." : "Cancel Order"}
 											</button>
 										)}
+										{canReturn && (
+											<button
+												onClick={() => setReturnFor(order)}
+												className='rounded-lg border border-gray-300 bg-white px-3 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition'
+											>
+												Request Return
+											</button>
+										)}
+										{rr?.status && (
+											<span className={`rounded-full px-3 py-1 text-xs font-semibold ${RETURN_BADGE[rr.status].className}`}>
+												{RETURN_BADGE[rr.status].label}
+											</span>
+										)}
 									</div>
 								</div>
+
+								{rr?.status === "rejected" && rr.adminNote && (
+									<p className='border-b border-gray-200 bg-red-50 px-6 py-2 text-xs text-red-700'>
+										Return declined: {rr.adminNote}
+									</p>
+								)}
 
 								{/* Order Items */}
 								<div className='p-6 divide-y divide-gray-100'>
@@ -173,6 +214,13 @@ const OrdersPage = () => {
 														{formatPrice(item.price)} each
 													</p>
 												</div>
+												{returnFor && (
+													<ReturnRequestModal
+														order={returnFor}
+														onClose={() => setReturnFor(null)}
+														onSubmit={(data) => requestReturn(returnFor._id, data)}
+													/>
+												)}
 											</div>
 										);
 									})}

@@ -66,6 +66,20 @@ const orderSchema = new mongoose.Schema(
 		},
 		deliveredAt: { type: Date }, // set when the order is marked delivered
 		feedbackRequestedAt: { type: Date }, // so the feedback email is only sent once
+		// customer return request (delivered orders only)
+		returnRequest: {
+			status: { type: String, enum: ["requested", "approved", "rejected"] },
+			reason: {
+				type: String,
+				enum: ["damaged", "wrong_item", "size_fit", "not_as_described", "changed_mind", "other"],
+			},
+			details: { type: String, maxlength: 1000 },
+			adminNote: { type: String, maxlength: 500 },
+			requestedAt: { type: Date },
+			decidedAt: { type: Date },
+		},
+		cancelledBy: { type: String, enum: ["customer", "admin", "vendor"] },
+		cancelReason: { type: String, maxlength: 500 },
 	},
 	{ timestamps: true }
 );

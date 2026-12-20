@@ -20,6 +20,7 @@ import toast from "react-hot-toast";
 import PasswordInput from "../components/PasswordInput";
 import { PasswordChecklist, PasswordMatch } from "../components/PasswordHints";
 import { isStrongPassword } from "../lib/passwordRules";
+import { confirmDialog, promptDialog } from "../stores/useDialogStore";
 
 const ProfilePage = () => {
 	const { user, updateProfile, changePassword, deleteAccount, loading } = useUserStore();
@@ -82,13 +83,13 @@ const ProfilePage = () => {
 	};
 
 	const handleDeleteAccount = async () => {
-		if (
-			window.confirm(
-				"Are you sure you want to permanently delete your account? All order history and saved data will be removed."
-			)
-		) {
-			await deleteAccount();
-		}
+		const ok = await confirmDialog({
+			title: "Delete your account?",
+			message: "This permanently deletes your account, along with your cart, wishlist and saved data. This can't be undone.",
+			confirmLabel: "Delete account",
+			danger: true,
+		});
+		if (ok) await deleteAccount();
 	};
 
 	return (

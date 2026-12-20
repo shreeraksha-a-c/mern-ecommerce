@@ -6,6 +6,7 @@ import { notifyOrder } from "../lib/orderEmails.js";
 import { sendRefundAlert, sendDeliveryFeedback } from "../lib/jobs.js";
 import { notifyProductChange } from "../lib/productAlerts.js";
 import { notifyVendorsOrderClosed } from "../lib/vendorEmails.js";
+import { sendReturnRequested, sendReturnDecision } from "../lib/returnEmails.js";
 
 // statuses an admin can set manually ("refunded" is only set by the refund flow)
 const ADMIN_STATUSES = ["processing", "shipped", "delivered", "cancelled"];
@@ -274,6 +275,113 @@ export const vendorUpdateOrderStatus = async (req, res) => {
 		res.json(order);
 	} catch (error) {
 		console.log("Error in vendorUpdateOrderStatus controller", error.message);
+		res.status(500).json({ message: "Server error", error: error.message });
+	}
+};
+
+const DAY = 24 * 60 * 60 * 1000;
+const RETURN_DAYS = 7;
+const RETURN_REASONS = ["damaged", "wrong_item", "size_fit", "not_as_described", "changed_mind", "other"];
+
+// POST /api/orders/:id/return  body: { reason, details }  (customer, delivered orders only, within 7 days)
+export const requestReturn = async (req, res) => {
+	try {
+		const { id } = req.params;
+		if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid order id" });
+
+		const order = await Order.findById(id);
+		if (!order) return res.status(404).json({ message: "Order not found" });
+		if (String(order.user) !== String(req.user._id)) return res.status(403).json({ message: "Access denied" });
+		if (order.status !== "delivered") return res.status(400).json({ message: "Only delivered orders can be returned" });
+		if (order.returnRequest?.status) {
+			return res.status(400).json({ message: `A return for this order was already ${order.returnRequest.status}` });
+		}
+		const deliveredAt = order.deliveredAt || order.updatedAt;
+		if (Date.now() - new Date(deliveredAt).getTime() > RETURN_DAYS * DAY) {
+			return res.status(400).json({ message: `Returns are only possible within ${RETURN_DAYS} days of delivery` });
+		}
+		if (!RETURN_REASONS.includes(req.body.reason)) return res.status(400).json({ message: "Please pick a reason" });
+
+		order.returnRequest = {
+			status: "requested",
+			reason: req.body.reason,
+			details: String(req.body.details || "").trim().slice(0, 1000),
+			requestedAt: new Date(),
+		};
+		await order.save();
+
+		sendReturnRequested(order);
+		res.json(order);
+	} catch (error) {
+		console.log("Error in requestReturn controller", error.message);
+		res.status(500).json({ message: "Server error", error: error.message });
+	}
+};
+
+// POST /api/orders/:id/return/decision  body: { decision: "approve" | "reject", note }  (admin)
+export const decideReturn = async (req, res) => {
+	try {
+		const { id } = req.params;
+		const { decision } = req.body;
+		const note = String(req.body.note || "").trim().slice(0, 500);
+		if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid order id" });
+		if (!["approve", "reject"].includes(decision)) return res.status(400).json({ message: "Decision must be approve or reject" });
+
+		const order = await Order.findById(id);
+		if (!order) return res.status(404).json({ message: "Order not found" });
+		if (order.returnRequest?.status !== "requested") {
+			return res.status(400).json({ message: "There's no pending return request for this order" });
+		}
+
+		order.returnRequest.adminNote = note;
+		order.returnRequest.decidedAt = new Date();
+
+		if (decision === "reject") {
+			if (!note) return res.status(400).json({ message: "Please give a reason for declining" });
+			order.returnRequest.status = "rejected";
+			await order.save();
+			sendReturnDecision(order, false);
+			return res.json(order);
+		}
+
+		order.returnRequest.status = "approved";
+		await refundAndRestock(order, "refunded"); // refunds via Stripe, restocks, saves, sends refund emails
+		sendReturnDecision(order, true);
+		res.json(order);
+	} catch (error) {
+		console.log("Error in decideReturn controller", error.message);
+		res.status(500).json({ message: "Server error", error: error.message });
+	}
+};
+
+// POST /api/orders/:id/vendor-cancel  body: { reason }  (vendor; only "processing" orders that contain ONLY their products)
+export const vendorCancelOrder = async (req, res) => {
+	try {
+		const { id } = req.params;
+		const reason = String(req.body.reason || "").trim().slice(0, 500);
+		if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid order id" });
+		if (!reason) return res.status(400).json({ message: "Please give a reason - the customer will see it" });
+
+		const order = await Order.findById(id);
+		if (!order) return res.status(404).json({ message: "Order not found" });
+
+		const mine = (line) => String(line.vendor) === String(req.user._id);
+		if (!order.products.some(mine)) return res.status(403).json({ message: "This order has none of your products" });
+		if (!order.products.every(mine)) {
+			return res.status(400).json({
+				message: "This order also has other sellers' items, so it can't be cancelled from here. Please contact support.",
+			});
+		}
+		if (order.status !== "processing") {
+			return res.status(400).json({ message: "Only orders that haven't shipped yet can be cancelled" });
+		}
+
+		order.cancelledBy = "vendor";
+		order.cancelReason = reason;
+		await refundAndRestock(order, "cancelled"); // refunds, restocks, saves, emails customer + admin + vendor
+		res.json({ message: "Order cancelled and refunded", order });
+	} catch (error) {
+		console.log("Error in vendorCancelOrder controller", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });
 	}
 };

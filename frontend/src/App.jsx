@@ -24,6 +24,7 @@ import CollectionPage from "./pages/CollectionPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
 import SupportPage from "./pages/SupportPage";
+import DialogHost from "./components/DialogHost";
 
 import { useUserStore } from "./stores/useUserStore";
 import { useCartStore } from "./stores/useCartStore";
@@ -109,6 +110,7 @@ function App() {
 				position='top-center'
 				toastOptions={{ className: "text-sm font-medium", style: { borderRadius: "10px" } }}
 			/>
+			<DialogHost />
 		</div>
 	);
 }

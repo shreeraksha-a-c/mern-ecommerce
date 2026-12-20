@@ -107,6 +107,34 @@ export const useOrderStore = create((set) => ({
 		}
 	},
 
+	requestReturn: async (orderId, data) => {
+		try {
+			const res = await axios.post(`/orders/${orderId}/return`, data);
+			const { returnRequest } = res.data;
+			set((state) => ({
+				orders: state.orders.map((o) => (o._id === orderId ? { ...o, returnRequest } : o)),
+			}));
+			toast.success("Return requested - we'll email you once it's reviewed");
+			return true;
+		} catch (error) {
+			toast.error(error.response?.data?.message || "Could not request a return");
+			return false;
+		}
+	},
+
+	decideReturn: async (orderId, decision, note) => {
+		try {
+			const res = await axios.post(`/orders/${orderId}/return/decision`, { decision, note });
+			const { status, returnRequest } = res.data;
+			set((state) => ({
+				allOrders: state.allOrders.map((o) => (o._id === orderId ? { ...o, status, returnRequest } : o)),
+			}));
+			toast.success(decision === "approve" ? "Return approved and refunded" : "Return declined");
+		} catch (error) {
+			toast.error(error.response?.data?.message || "Could not update the return");
+		}
+	},
+
 	fetchVendorOrders: async () => {
 		set({ loading: true });
 		try {
@@ -128,6 +156,19 @@ export const useOrderStore = create((set) => ({
 			toast.success(`Order marked as ${status}`);
 		} catch (error) {
 			toast.error(error.response?.data?.message || "Failed to update status");
+		}
+	},
+
+	vendorCancelOrder: async (orderId, reason) => {
+		try {
+			const res = await axios.post(`/orders/${orderId}/vendor-cancel`, { reason });
+			const status = unwrapOrder(res.data).status;
+			set((state) => ({
+				vendorOrders: state.vendorOrders.map((o) => withStatus(o, orderId, status)),
+			}));
+			toast.success("Order cancelled - the customer has been refunded");
+		} catch (error) {
+			toast.error(error.response?.data?.message || "Could not cancel the order");
 		}
 	},
 }));

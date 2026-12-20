@@ -3,6 +3,7 @@ import { ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { useCouponStore } from "../stores/useCouponStore";
 import { useUserAdminStore } from "../stores/useUserAdminStore";
 import LoadingSpinner from "./LoadingSpinner";
+import { confirmDialog, promptDialog } from "../stores/useDialogStore";
 
 const emptyForm = { code: "", discountPercentage: "", expirationDate: "", userIds: [], isActive: true };
 
@@ -96,8 +97,14 @@ const CouponsTab = () => {
 		if (ok) resetForm();
 	};
 
-	const handleDelete = (c) => {
-		if (window.confirm(`Delete coupon ${c.code}?`)) {
+	const handleDelete = async (c) => {
+		const ok = await confirmDialog({
+			title: `Delete coupon ${c.code}?`,
+			message: "Customers won't be able to use it any more.",
+			confirmLabel: "Delete",
+			danger: true,
+		});
+		if (ok) {
 			deleteCoupon(c._id);
 			if (editingId === c._id) resetForm();
 		}

@@ -13,20 +13,25 @@ import {
 	XCircle,
 	ChevronDown,
 	ChevronRight,
+	X,
+	Info,
 } from "lucide-react";
 import LoadingSpinner from "./LoadingSpinner";
-
+import { confirmDialog, promptDialog } from "../stores/useDialogStore";
 import OrderItemsTable from "./OrderItemsTable";
 
-const statuses = ["all", "processing", "shipped", "delivered", "cancelled", "refunded"];
+import { RETURN_REASONS } from "./ReturnRequestModal";
+
+const statuses = ["all", "returns", "processing", "shipped", "delivered", "cancelled", "refunded"];
 
 const OrdersTab = () => {
-	const { allOrders, fetchAllOrders, updateOrderStatus, refundOrder, loading } = useOrderStore();
+	const { allOrders, fetchAllOrders, updateOrderStatus, refundOrder, decideReturn, loading } = useOrderStore();	
 	const { formatPrice, formatDate } = useCurrencyStore();
 	const [statusFilter, setStatusFilter] = useState("all");
 	const [searchQuery, setSearchQuery] = useState("");
 
 	const [expandedId, setExpandedId] = useState(null);
+	const [viewReturn, setViewReturn] = useState(null); // order whose return request is open in the popup
 
 	useEffect(() => {
 		fetchAllOrders();
@@ -34,7 +39,9 @@ const OrdersTab = () => {
 
 	const filteredOrders = useMemo(() => {
 		return allOrders.filter((order) => {
-			if (statusFilter !== "all" && order.status !== statusFilter) return false;
+			if (statusFilter === "returns") {
+				if (order.returnRequest?.status !== "requested") return false;
+			} else if (statusFilter !== "all" && order.status !== statusFilter) return false;
 			if (searchQuery.trim()) {
 				const query = searchQuery.toLowerCase();
 				const matchId = order._id.toLowerCase().includes(query);
@@ -51,13 +58,34 @@ const OrdersTab = () => {
 		updateOrderStatus(orderId, newStatus);
 	};
 
-	const handleRefund = (orderId) => {
-		if (
-			window.confirm(
-				"Are you sure you want to process a Stripe refund for this order? Items will be automatically returned to stock."
-			)
-		) {
-			refundOrder(orderId);
+	const handleRefund = async (orderId) => {
+		const ok = await confirmDialog({
+			title: "Refund this order?",
+			message: "The customer will be refunded via Stripe and the items returned to stock.",
+			confirmLabel: "Refund",
+			danger: true,
+		});
+		if (ok) refundOrder(orderId);
+	};
+
+	const handleReturn = async (orderId, decision) => {
+		if (decision === "approve") {
+			const ok = await confirmDialog({
+				title: "Approve this return?",
+				message: "The customer will be refunded via Stripe and the items restocked.",
+				confirmLabel: "Approve & refund",
+			});
+			if (ok) decideReturn(orderId, "approve");
+		} else {
+			const note = await promptDialog({
+				title: "Decline this return?",
+				message: "Tell the customer why. They'll see this in their email and on My Orders.",
+				placeholder: "e.g. The item shows signs of use",
+				confirmLabel: "Decline return",
+				required: true,
+				danger: true,
+			});
+			if (note) decideReturn(orderId, "reject", note);
 		}
 	};
 
@@ -145,7 +173,7 @@ const OrdersTab = () => {
 										title='Show items'
 									>
 										{expandedId === order._id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-										{order._id}
+										#{order._id.slice(-8).toUpperCase()}
 									</button>
 									<p className='text-xs text-gray-500 flex items-center gap-1 mt-0.5'>
 										<Calendar size={12} />
@@ -199,16 +227,43 @@ const OrdersTab = () => {
 										</select>
 									)}
 								</td>
-								<td className='px-5 py-4 whitespace-nowrap text-right'>
-									{order.status !== "refunded" && order.status !== "cancelled" && (
-										<button
-											onClick={() => handleRefund(order._id)}
-											className='inline-flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-purple-50 hover:text-purple-700 transition'
-											title='Refund via Stripe and restock'
-										>
-											<RotateCcw size={12} />
-											Refund
-										</button>
+								<td className='px-5 py-4 text-right'>
+									{order.returnRequest?.status === "requested" ? (
+										<div className='flex flex-col items-end gap-1'>
+											<button
+												onClick={() => setViewReturn(order)}
+												className='inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700 hover:bg-amber-100'
+											>
+												<Info size={12} />
+												Return requested
+											</button>
+											<div className='flex gap-1'>
+												<button
+													onClick={() => handleReturn(order._id, "approve")}
+													className='rounded border border-emerald-200 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50'
+												>
+													Approve
+												</button>
+												<button
+													onClick={() => handleReturn(order._id, "reject")}
+													className='rounded border border-red-200 px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50'
+												>
+													Decline
+												</button>
+											</div>
+										</div>
+									) : (
+										order.status !== "refunded" &&
+										order.status !== "cancelled" && (
+											<button
+												onClick={() => handleRefund(order._id)}
+												className='inline-flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-purple-50 hover:text-purple-700 transition'
+												title='Refund via Stripe and restock'
+											>
+												<RotateCcw size={12} />
+												Refund
+											</button>
+										)
 									)}
 								</td>
 							</tr>
@@ -228,6 +283,77 @@ const OrdersTab = () => {
 			{filteredOrders.length === 0 && (
 				<div className='p-10 text-center text-sm text-gray-500'>
 					No orders match your filter criteria.
+				</div>
+			)}
+
+			{viewReturn && (
+				<div
+					className='fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4'
+					onClick={() => setViewReturn(null)}
+				>
+					<div className='card w-full max-w-sm p-5' onClick={(e) => e.stopPropagation()}>
+						<div className='flex items-start justify-between gap-3'>
+							<div>
+								<h3 className='text-base font-semibold text-gray-900'>Return request</h3>
+								<p className='text-xs text-gray-500'>Order #{viewReturn._id.slice(-8).toUpperCase()}</p>
+							</div>
+							<button
+								onClick={() => setViewReturn(null)}
+								className='text-gray-400 hover:text-gray-600'
+								aria-label='Close'
+							>
+								<X size={18} />
+							</button>
+						</div>
+
+						<dl className='mt-4 space-y-3 text-sm'>
+							<div>
+								<dt className='text-xs font-medium text-gray-500'>Customer</dt>
+								<dd className='text-gray-900'>
+									{viewReturn.user?.name} ({viewReturn.user?.email})
+								</dd>
+							</div>
+							<div>
+								<dt className='text-xs font-medium text-gray-500'>Reason</dt>
+								<dd className='text-gray-900'>
+									{RETURN_REASONS.find((r) => r.id === viewReturn.returnRequest?.reason)?.label}
+								</dd>
+							</div>
+							<div>
+								<dt className='text-xs font-medium text-gray-500'>Details</dt>
+								<dd className='whitespace-pre-line text-gray-900'>
+									{viewReturn.returnRequest?.details || <span className='text-gray-400'>None given</span>}
+								</dd>
+							</div>
+							<div>
+								<dt className='text-xs font-medium text-gray-500'>Requested on</dt>
+								<dd className='text-gray-900'>{formatDate(viewReturn.returnRequest?.requestedAt)}</dd>
+							</div>
+						</dl>
+
+						<div className='mt-5 flex justify-end gap-2'>
+							<button
+								onClick={() => {
+									const id = viewReturn._id;
+									setViewReturn(null);
+									handleReturn(id, "reject");
+								}}
+								className='rounded-lg border border-red-200 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50'
+							>
+								Decline
+							</button>
+							<button
+								onClick={() => {
+									const id = viewReturn._id;
+									setViewReturn(null);
+									handleReturn(id, "approve");
+								}}
+								className='rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-100'
+							>
+								Approve
+							</button>
+						</div>
+					</div>
 				</div>
 			)}
 		</div>

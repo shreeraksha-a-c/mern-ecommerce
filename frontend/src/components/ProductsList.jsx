@@ -5,6 +5,7 @@ import { useCurrencyStore } from "../stores/useCurrencyStore";
 import { getCategoryName } from "../lib/categories";
 import { Link } from "react-router-dom";
 import EditProductModal from "./EditProductModal";
+import { confirmDialog } from "../stores/useDialogStore";
 
 const ProductsList = () => {
 	const { deleteProduct, toggleFeaturedProduct, updateProduct, products } = useProductStore();
@@ -118,10 +119,14 @@ const ProductsList = () => {
 
 										{/* EXISTING: delete button, unchanged */}
 										<button
-											onClick={() => {
-												if (confirm(`Are you sure you want to delete "${product.name}"?`)) {
-													deleteProduct(product._id);
-												}
+											onClick={async () => {
+												const ok = await confirmDialog({
+													title: "Delete product?",
+													message: `"${product.name}" will be removed from the store. This can't be undone.`,
+													confirmLabel: "Delete",
+													danger: true,
+												});
+												if (ok) deleteProduct(product._id);
 											}}
 											className='rounded-lg p-2 text-gray-500 hover:bg-red-50 hover:text-red-600'
 											aria-label={`Delete ${product.name}`}
