@@ -41,11 +41,14 @@ export const adminRoute = (req, res, next) => {
 };
 
 export const vendorRoute = (req, res, next) => {
-	if (req.user && (req.user.role === "vendor" || req.user.role === "admin")) {
-		next();
-	} else {
-		return res.status(403).json({ message: "Access denied - Vendor only" });
+	if (req.user?.role === "admin") return next();
+	if (req.user?.role === "vendor") {
+	if (req.user.role === "vendor" && req.user.sellerStatus === "suspended" && req.method !== "GET") {
+		return res.status(403).json({ message: "Your seller account is suspended" });
 	}
+		return next();
+	}
+	return res.status(403).json({ message: "Access denied - Vendor only" });
 };
 
 // like protectRoute, but never rejects: sets req.user when a valid token is present

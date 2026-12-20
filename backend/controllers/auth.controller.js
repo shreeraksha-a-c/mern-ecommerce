@@ -5,6 +5,9 @@ import { passwordError } from "../lib/passwordRules.js";
 import crypto from "crypto";
 import { sendMail } from "../lib/mailer.js";
 import { sendWelcomeEmail, sendPasswordChangedEmail, sendAccountDeletedEmail } from "../lib/accountEmails.js";
+import Product from "../models/product.model.js";
+import cloudinary from "../lib/cloudinary.js";
+import { scheduleMatching } from "../lib/matcher.js";
 
 const generateTokens = (userId) => {
 	const accessToken = jwt.sign({ userId }, process.env.ACCESS_TOKEN_SECRET, {
@@ -84,6 +87,8 @@ export const login = async (req, res) => {
 				name: user.name,
 				email: user.email,
 				role: user.role,
+				sellerStatus: user.sellerStatus,
+				suspendedReason: user.suspendedReason,
 			});
 		} else {
 			res.status(400).json({ message: "Invalid email or password" });
@@ -150,10 +155,30 @@ export const getProfile = async (req, res) => {
 		res.status(500).json({ message: "Server error", error: error.message });
 	}
 };
-
-// DELETE /api/auth/account  (customer or admin, deletes their own account)
+// DELETE /api/auth/account  (customer or vendor deletes their own account; admins can't)
 export const deleteAccount = async (req, res) => {
 	try {
+		if (req.user.role === "admin") {
+			return res.status(403).json({ message: "Admin accounts can't be deleted from here" });
+		}
+
+		if (req.user.role === "vendor") {
+			const products = await Product.find({ vendor: req.user._id }).select("image").lean();
+			for (const p of products) {
+				if (p.image?.includes("res.cloudinary.com")) {
+					const publicId = p.image.split("/").pop().split(".")[0];
+					try {
+						await cloudinary.uploader.destroy(`products/${publicId}`);
+					} catch (error) {
+						console.log("error deleting vendor product image", error.message);
+					}
+				}
+			}
+			await Product.deleteMany({ vendor: req.user._id });
+			await redis.del("featured_products"); // rebuilt on next visit without their products
+			scheduleMatching();
+		}
+
 		await User.findByIdAndDelete(req.user._id);
 		sendAccountDeletedEmail(req.user); // still has name/email/role from the request
 		await redis.del(`refresh_token:${req.user._id}`);

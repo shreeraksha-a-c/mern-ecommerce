@@ -61,6 +61,9 @@ const userSchema = new mongoose.Schema(
 			enum: ["customer", "admin", "vendor"],
 			default: "customer",
 		},
+		// sellers only: suspended sellers can still log in, but the Vendor Portal is blocked
+		sellerStatus: { type: String, enum: ["active", "suspended"], default: "active" },
+		suspendedReason: { type: String, maxlength: 500 },
 	},
 	{
 		timestamps: true,

@@ -27,6 +27,8 @@ import toast from "react-hot-toast";
 import EditProductModal from "../components/EditProductModal";
 import GenderPicker from "../components/GenderPicker";
 import { confirmDialog, promptDialog } from "../stores/useDialogStore";
+import { Link } from "react-router-dom";
+import { useUserStore } from "../stores/useUserStore";
 
 const VendorPage = () => {
 	const categories = useCategoryStore((s) => s.categories);
@@ -45,6 +47,8 @@ const VendorPage = () => {
 
 	const { vendorOrders, fetchVendorOrders, updateVendorOrderStatus, vendorCancelOrder, 
 		loading: orderLoading } = useOrderStore();
+
+	const { user } = useUserStore();
 
 	const [activeTab, setActiveTab] = useState("products");
 	const [showAddModal, setShowAddModal] = useState(false);
@@ -99,6 +103,15 @@ const VendorPage = () => {
 
 	return (
 		<div className='mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8'>
+			{user?.sellerStatus === "suspended" && (
+				<div className='mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800'>
+					<strong>Your seller account is suspended.</strong> You can't add or edit products or update orders right now.
+					{user.suspendedReason && <> Reason: {user.suspendedReason}</>}{" "}
+					<Link to='/support' className='font-semibold underline'>
+						Contact support
+					</Link>
+				</div>
+			)}
 			{/* Vendor Header */}
 			<div className='card bg-gradient-to-r from-gray-800 to-gray-900 p-6 sm:p-8 text-white'>
 				<div className='flex flex-wrap items-center justify-between gap-6'>

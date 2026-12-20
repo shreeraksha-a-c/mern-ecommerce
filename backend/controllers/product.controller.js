@@ -7,6 +7,8 @@ import mongoose from "mongoose";
 import { getTrendRows } from "../lib/trendEngine.js";
 import { scheduleMatching } from "../lib/matcher.js";
 import { notifyProductChange } from "../lib/productAlerts.js";
+import { sendProductRemovedEmail } from "../lib/sellerEmails.js";
+import { activeSellerFilter, getSuspendedSellerIds, isSellerSuspended } from "../lib/suspendedSellers.js";
 
 // keeps only valid departments, no duplicates; null if nothing valid was picked
 const parseGenders = (value) => {
@@ -20,6 +22,13 @@ const GENDERS_ERROR = { message: "Pick at least one gender" };
 const parseStock = (value) => {
 	const n = Number(value);
 	return Number.isInteger(n) && n >= 0 ? n : null;
+};
+
+// drops products whose seller is suspended (for cached lists)
+const hideSuspended = async (products) => {
+	const suspended = new Set((await getSuspendedSellerIds()).map(String));
+	if (!suspended.size) return products;
+	return products.filter((p) => !suspended.has(String(p.vendor?._id ?? p.vendor)));
 };
 
 export const getAllProducts = async (req, res) => {
@@ -36,7 +45,7 @@ export const getFeaturedProducts = async (req, res) => {
 	try {
 		let featuredProducts = await redis.get("featured_products");
 		if (featuredProducts) {
-			return res.json(JSON.parse(featuredProducts));
+			return res.json(await hideSuspended(JSON.parse(featuredProducts)));
 		}
 
 		// if not in redis, fetch from mongodb
@@ -52,7 +61,7 @@ export const getFeaturedProducts = async (req, res) => {
 
 		await redis.set("featured_products", JSON.stringify(featuredProducts));
 
-		res.json(featuredProducts);
+		res.json(await hideSuspended(featuredProducts));
 	} catch (error) {
 		console.log("Error in getFeaturedProducts controller", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });
@@ -106,6 +115,11 @@ export const deleteProduct = async (req, res) => {
 			return res.status(404).json({ message: "Product not found" });
 		}
 
+		const reason = String(req.body?.reason || "").trim().slice(0, 500);
+		if (product.vendor && !reason) {
+			return res.status(400).json({ message: "Please give a reason - the seller will be told" });
+		}
+
 		if (product.image) {
 			const publicId = product.image.split("/").pop().split(".")[0];
 			try {
@@ -117,6 +131,8 @@ export const deleteProduct = async (req, res) => {
 		}
 
 		await Product.findByIdAndDelete(req.params.id);
+
+		if (product.vendor) sendProductRemovedEmail(product.vendor, product.name, reason);
 
 		scheduleMatching();
 		res.json({ message: "Product deleted successfully" });
@@ -151,11 +167,11 @@ export const getRecommendedProducts = async (req, res) => {
 				})
 			);
 		}
-
+		const sellerFilter = await activeSellerFilter();
 		let products = [];
 		if (categories.size > 0) {
 			products = await Product.aggregate([
-				{ $match: { category: { $in: [...categories] }, _id: { $nin: excludeIds } } },
+				{ $match: { category: { $in: [...categories] }, _id: { $nin: excludeIds }, ...sellerFilter } },
 				{ $sample: { size: SIZE } },
 				{ $project: projection },
 			]);
@@ -165,7 +181,7 @@ export const getRecommendedProducts = async (req, res) => {
 		if (products.length < SIZE) {
 			const alreadyPicked = [...excludeIds, ...products.map((p) => p._id)];
 			const filler = await Product.aggregate([
-				{ $match: { _id: { $nin: alreadyPicked } } },
+				{ $match: { _id: { $nin: alreadyPicked }, ...sellerFilter } },
 				{ $sample: { size: SIZE - products.length } },
 				{ $project: projection },
 			]);
@@ -184,7 +200,7 @@ export const getProductsByCategory = async (req, res) => {
 	const { category } = req.params;
 	const { gender } = req.query;
 	try {
-		const filter = { category };
+		const filter = { category, ...(await activeSellerFilter()) };
 		if (GENDERS.includes(gender)) {
 			filter.$or = [{ genders: gender }];
 			// never-tagged products count as unisex: Women and Men, not Kids
@@ -312,7 +328,7 @@ export const searchProducts = async (req, res) => {
 		const page = Math.max(parseInt(req.query.page) || 1, 1);
 		const limit = Math.min(Math.max(parseInt(req.query.limit) || 12, 1), 50);
 
-		const filter = {};
+		const filter = { ...(await activeSellerFilter()) };
 
 		// typeof checks stop query-string tricks like ?q[$ne]=x (NoSQL injection)
 		if (typeof q === "string" && q.trim()) {
@@ -390,7 +406,7 @@ const getTopSelling = async ({ days, limit }) => {
 
 // full product docs for these ids, in the same order, skipping deleted products
 const productsInOrder = async (ids) => {
-	const products = await Product.find({ _id: { $in: ids } }).lean();
+	const products = await Product.find({ _id: { $in: ids }, ...(await activeSellerFilter()) }).lean();
 	const byId = new Map(products.map((p) => [String(p._id), p]));
 	return ids.map((id) => byId.get(String(id))).filter(Boolean);
 };
@@ -596,6 +612,9 @@ export const getProductById = async (req, res) => {
 		if (!product) {
 			return res.status(404).json({ message: "Product not found" });
 		}
+		if (await isSellerSuspended(product.vendor?._id)) {
+			return res.status(404).json({ message: "Product not available" });
+		}
 		res.json(product);
 	} catch (error) {
 		console.log("Error in getProductById controller", error.message);
@@ -700,7 +719,7 @@ export const getProductSellers = async (req, res) => {
 		if (!product) return res.status(404).json({ message: "Product not found" });
 		if (!product.groupId) return res.json([]); // not sold by anyone else
 
-		const listings = await Product.find({ groupId: product.groupId })
+		const listings = await Product.find({ groupId: product.groupId, ...(await activeSellerFilter()) })
 			.select("name image price stock vendor")
 			.populate("vendor", "name")
 			.lean();
@@ -717,7 +736,7 @@ export const withBestPrice = async (products) => {
 	if (!groupIds.length) return products;
 
 	const best = await Product.aggregate([
-		{ $match: { groupId: { $in: groupIds }, stock: { $gt: 0 } } },
+		{ $match: { groupId: { $in: groupIds }, stock: { $gt: 0 }, ...(await activeSellerFilter()) } },
 		{ $sort: { price: 1, _id: 1 } },
 		{ $group: { _id: "$groupId", bestId: { $first: "$_id" } } },
 	]);

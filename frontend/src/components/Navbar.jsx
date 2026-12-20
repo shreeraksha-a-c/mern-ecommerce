@@ -257,7 +257,7 @@ const Navbar = () => {
 												className='flex items-center gap-2.5 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 transition'
 											>
 												<UserRound size={16} className='text-gray-500' />
-												Profile & Address
+												{user?.role === "customer" ? "Profile & Address" : "Profile"}
 											</Link>
 											{user?.role === "customer" && (
 												<Link

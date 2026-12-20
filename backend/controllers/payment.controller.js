@@ -6,6 +6,7 @@ import User from "../models/user.model.js";
 import { notifyOrder } from "../lib/orderEmails.js";
 import { sendInvoiceEmail, sendRewardCouponEmail } from "../lib/accountEmails.js";
 import { notifyVendorsNewOrder, sendLowStockAlert } from "../lib/vendorEmails.js";
+import { isSellerSuspended } from "../lib/suspendedSellers.js";
 
 import {
 	BASE_CURRENCY,
@@ -153,6 +154,12 @@ export const createCheckoutSession = async (req, res) => {
 			const quantity = Math.max(1, parseInt(requested.quantity) || 1);
 			if (dbProduct.stock < quantity) {
 				return res.status(400).json({ message: `${dbProduct.name} only has ${dbProduct.stock} in stock` });
+			}
+
+			if (await isSellerSuspended(dbProduct.vendor)) {
+				return res
+					.status(400)
+					.json({ message: `${dbProduct.name} is no longer available. Please remove it from your cart.` });
 			}
 
 			orderProducts.push({ id: dbProduct._id.toString(), quantity, price: dbProduct.price });

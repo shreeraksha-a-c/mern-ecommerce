@@ -63,10 +63,10 @@ export const useProductStore = create((set) => ({
 		}
 	},
 
-	deleteProduct: async (productId) => {
+	deleteProduct: async (productId, reason) => {
 		set({ loading: true });
 		try {
-			await axios.delete(`/products/${productId}`);
+			await axios.delete(`/products/${productId}`, { data: { reason } });
 			set((prevProducts) => ({
 				products: prevProducts.products.filter((product) => product._id !== productId),
 				loading: false,
@@ -74,8 +74,7 @@ export const useProductStore = create((set) => ({
 			toast.success("Product deleted successfully");
 		} catch (error) {
 			set({ loading: false });
-			toast.error(error.response?.data?.error || "Failed to delete product");
-		}
+			toast.error(error.response?.data?.message || error.response?.data?.error || "Failed to delete product");		}
 	},
 
 	toggleFeaturedProduct: async (productId) => {

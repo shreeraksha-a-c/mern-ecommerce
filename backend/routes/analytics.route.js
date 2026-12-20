@@ -15,19 +15,26 @@ const safeTimeZone = (tz) => {
 	}
 };
 
+// GET /api/analytics?from=ISO&to=ISO&tz=...  (admin) - defaults to the last 7 days
 router.get("/", protectRoute, adminRoute, async (req, res) => {
 	try {
-		const analyticsData = await getAnalyticsData();
+		const DAY = 24 * 60 * 60 * 1000;
+		const endDate = req.query.to ? new Date(req.query.to) : new Date();
+		const startDate = req.query.from ? new Date(req.query.from) : new Date(endDate.getTime() - 7 * DAY);
 
-		const endDate = new Date();
-		const startDate = new Date(endDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+		if (isNaN(startDate) || isNaN(endDate) || startDate > endDate) {
+			return res.status(400).json({ message: "Invalid date range" });
+		}
+		if (endDate - startDate > 366 * DAY) {
+			return res.status(400).json({ message: "Please pick a range of one year or less" });
+		}
 
-		const dailySalesData = await getDailySalesData(startDate, endDate, safeTimeZone(req.query.tz));
-		
-		res.json({
-			analyticsData,
-			dailySalesData,
-		});
+		const [analyticsData, dailySalesData] = await Promise.all([
+			getAnalyticsData(startDate, endDate),
+			getDailySalesData(startDate, endDate, safeTimeZone(req.query.tz)),
+		]);
+
+		res.json({ analyticsData, dailySalesData });
 	} catch (error) {
 		console.log("Error in analytics route", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });

@@ -120,13 +120,25 @@ const ProductsList = () => {
 										{/* EXISTING: delete button, unchanged */}
 										<button
 											onClick={async () => {
-												const ok = await confirmDialog({
-													title: "Delete product?",
-													message: `"${product.name}" will be removed from the store. This can't be undone.`,
-													confirmLabel: "Delete",
-													danger: true,
-												});
-												if (ok) deleteProduct(product._id);
+												if (product.vendor) {
+													const reason = await promptDialog({
+														title: `Remove "${product.name}"?`,
+														message: "This product belongs to a seller. Tell them why - they'll get this reason by email.",
+														placeholder: "e.g. Product images break our guidelines",
+														confirmLabel: "Remove product",
+														required: true,
+														danger: true,
+													});
+													if (reason) deleteProduct(product._id, reason);
+												} else {
+													const ok = await confirmDialog({
+														title: "Delete product?",
+														message: `"${product.name}" will be removed from the store. This can't be undone.`,
+														confirmLabel: "Delete",
+														danger: true,
+													});
+													if (ok) deleteProduct(product._id);
+												}
 											}}
 											className='rounded-lg p-2 text-gray-500 hover:bg-red-50 hover:text-red-600'
 											aria-label={`Delete ${product.name}`}

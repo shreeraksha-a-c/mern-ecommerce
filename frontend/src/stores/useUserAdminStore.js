@@ -16,4 +16,16 @@ export const useUserAdminStore = create((set) => ({
 			toast.error(error.response?.data?.message || "Failed to load users");
 		}
 	},
+
+	setSellerStatus: async (userId, status, reason) => {
+		try {
+			const res = await axios.patch(`/users/${userId}/seller-status`, { status, reason });
+			set((state) => ({
+				users: state.users.map((u) => (u._id === userId ? { ...u, sellerStatus: res.data.sellerStatus } : u)),
+			}));
+			toast.success(status === "suspended" ? "Seller suspended" : "Seller reactivated");
+		} catch (error) {
+			toast.error(error.response?.data?.message || "Could not update seller");
+		}
+	},
 }));

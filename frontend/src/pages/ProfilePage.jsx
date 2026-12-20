@@ -29,6 +29,9 @@ const ProfilePage = () => {
 	const { cart } = useCartStore();
 
 	const [activeTab, setActiveTab] = useState("profile");
+	const isCustomer = user?.role === "customer";
+	const isVendor = user?.role === "vendor";
+	const isAdmin = user?.role === "admin";
 
 	// Personal Info Form
 	const [personalData, setPersonalData] = useState({
@@ -85,7 +88,9 @@ const ProfilePage = () => {
 	const handleDeleteAccount = async () => {
 		const ok = await confirmDialog({
 			title: "Delete your account?",
-			message: "This permanently deletes your account, along with your cart, wishlist and saved data. This can't be undone.",
+			message: isVendor
+				? "This permanently deletes your seller account and removes all your products from the store. This can't be undone."
+				: "This permanently deletes your account, along with your cart, wishlist and saved data. This can't be undone.",
 			confirmLabel: "Delete account",
 			danger: true,
 		});
@@ -113,6 +118,7 @@ const ProfilePage = () => {
 					</div>
 
 					{/* Quick Stats */}
+					{isCustomer && (
 					<div className='flex flex-wrap items-center gap-4 sm:gap-6'>
 						<div className='rounded-xl bg-white/10 px-4 py-3 text-center backdrop-blur'>
 							<span className='text-xs uppercase tracking-wider text-brand-200'>Orders</span>
@@ -127,6 +133,7 @@ const ProfilePage = () => {
 							<p className='text-xl font-bold'>{cart.reduce((sum, item) => sum + item.quantity, 0)}</p>
 						</div>
 					</div>
+					)}
 				</div>
 			</div>
 
@@ -146,17 +153,19 @@ const ProfilePage = () => {
 						Personal Details
 					</button>
 
-					<button
-						onClick={() => setActiveTab("address")}
-						className={`flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition ${
-							activeTab === "address"
-								? "bg-brand-600 text-white shadow-sm"
-								: "text-gray-700 hover:bg-white hover:shadow-sm"
-						}`}
-					>
-						<MapPin size={18} />
-						Shipping Address
-					</button>
+					{isCustomer && (
+						<button
+							onClick={() => setActiveTab("address")}
+							className={`flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition ${
+								activeTab === "address"
+									? "bg-brand-600 text-white shadow-sm"
+									: "text-gray-700 hover:bg-white hover:shadow-sm"
+							}`}
+						>
+							<MapPin size={18} />
+							Shipping Address
+						</button>
+					)}
 
 					<button
 						onClick={() => setActiveTab("security")}
@@ -169,18 +178,20 @@ const ProfilePage = () => {
 						<KeyRound size={18} />
 						Security & Password
 					</button>
-
-					<button
-						onClick={() => setActiveTab("danger")}
-						className={`flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition ${
-							activeTab === "danger"
-								? "bg-red-600 text-white shadow-sm"
-								: "text-red-600 hover:bg-red-50 hover:shadow-sm"
-						}`}
-					>
-						<Trash2 size={18} />
-						Danger Zone
-					</button>
+					
+					{!isAdmin && (
+						<button
+							onClick={() => setActiveTab("danger")}
+							className={`flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium transition ${
+								activeTab === "danger"
+									? "bg-red-600 text-white shadow-sm"
+									: "text-red-600 hover:bg-red-50 hover:shadow-sm"
+							}`}
+						>
+							<Trash2 size={18} />
+							Danger Zone
+						</button>
+					)}
 				</nav>
 
 				{/* Tab Panels */}
@@ -243,7 +254,7 @@ const ProfilePage = () => {
 						</div>
 					)}
 
-					{activeTab === "address" && (
+					{activeTab === "address" && isCustomer && (
 						<div>
 							<h2 className='text-xl font-bold text-gray-900'>Shipping Address</h2>
 							<p className='mt-1 text-sm text-gray-600'>
@@ -404,15 +415,16 @@ const ProfilePage = () => {
 						</div>
 					)}
 
-					{activeTab === "danger" && (
+					{activeTab === "danger" && !isAdmin && (
 						<div>
 							<div className='flex items-center gap-2 text-red-600'>
 								<ShieldAlert size={24} />
 								<h2 className='text-xl font-bold'>Danger Zone</h2>
 							</div>
 							<p className='mt-2 text-sm text-gray-600'>
-								Deleting your account is permanent. All your order history, personal addresses, and cart
-								contents will be deleted immediately.
+								{isVendor
+									? "Deleting your seller account is permanent. All your listed products will be removed from the store immediately."
+									: "Deleting your account is permanent. All your order history, personal addresses, and cart contents will be deleted immediately."}
 							</p>
 
 							<div className='mt-6 rounded-lg border border-red-200 bg-red-50/50 p-5 max-w-lg'>

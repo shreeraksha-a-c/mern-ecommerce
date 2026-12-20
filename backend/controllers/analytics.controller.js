@@ -2,12 +2,12 @@ import Order from "../models/order.model.js";
 import Product from "../models/product.model.js";
 import User from "../models/user.model.js";
 
-export const getAnalyticsData = async () => {
+export const getAnalyticsData = async (startDate, endDate) => {
 	const totalUsers = await User.countDocuments();
 	const totalProducts = await Product.countDocuments();
 
 	const salesData = await Order.aggregate([
-		{ $match: { status: { $nin: ["cancelled", "refunded"] } } },
+		{ $match: { status: { $nin: ["cancelled", "refunded"] }, createdAt: { $gte: startDate, $lte: endDate } } },
 		{
 			$group: {
 				_id: null, // it groups all documents together,
