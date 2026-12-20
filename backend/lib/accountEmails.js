@@ -6,7 +6,7 @@ import { esc, money } from "./orderEmails.js";
 const clientUrl = () => process.env.CLIENT_URL || "http://localhost:5173";
 
 // one simple layout for every account email: heading, paragraphs, optional highlighted box + button
-const mail = async ({ from, to, subject, title, paragraphs, box, button, extraHtml = "", extraText = "" }) => {
+export const mail = async ({ from, to, subject, title, paragraphs, box, button, extraHtml = "", extraText = "" }) => {
 	const text = [
 		...paragraphs,
 		box ? `\n${box}\n` : "",
@@ -32,7 +32,7 @@ const mail = async ({ from, to, subject, title, paragraphs, box, button, extraHt
 };
 
 // every email below is fire-and-forget: a mail problem is logged and never breaks the request
-const safe = (label, fn) => async (...args) => {
+export const safe = (label, fn) => async (...args) => {
 	try {
 		await fn(...args);
 	} catch (error) {

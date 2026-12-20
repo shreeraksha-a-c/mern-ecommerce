@@ -64,6 +64,8 @@ const orderSchema = new mongoose.Schema(
 			enum: ["processing", "shipped", "delivered", "cancelled", "refunded"],
 			default: "processing",
 		},
+		deliveredAt: { type: Date }, // set when the order is marked delivered
+		feedbackRequestedAt: { type: Date }, // so the feedback email is only sent once
 	},
 	{ timestamps: true }
 );

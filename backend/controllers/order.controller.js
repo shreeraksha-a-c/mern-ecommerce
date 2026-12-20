@@ -3,6 +3,9 @@ import Order from "../models/order.model.js";
 import { stripe } from "../lib/stripe.js";
 import Product from "../models/product.model.js";
 import { notifyOrder } from "../lib/orderEmails.js";
+import { sendRefundAlert, sendDeliveryFeedback } from "../lib/jobs.js";
+import { notifyProductChange } from "../lib/productAlerts.js";
+import { notifyVendorsOrderClosed } from "../lib/vendorEmails.js";
 
 // statuses an admin can set manually ("refunded" is only set by the refund flow)
 const ADMIN_STATUSES = ["processing", "shipped", "delivered", "cancelled"];
@@ -10,19 +13,22 @@ const ALL_STATUSES = [...ADMIN_STATUSES, "refunded"];
 
 const VENDOR_STATUSES = ["shipped", "delivered"];
 
-// refunds the Stripe payment (if there was one), puts the stock back, sets the final status
 const refundAndRestock = async (order, finalStatus) => {
     if (order.paymentIntentId) {
         await stripe.refunds.create({ payment_intent: order.paymentIntentId });
     }
     await Promise.all(
-        order.products.map((line) =>
-            Product.findByIdAndUpdate(line.product, { $inc: { stock: line.quantity } })
-        )
+        order.products.map(async (line) => {
+            // findByIdAndUpdate returns the product as it was BEFORE the update
+            const old = await Product.findByIdAndUpdate(line.product, { $inc: { stock: line.quantity } });
+            if (old) notifyProductChange({ price: old.price, stock: old.stock }, { ...old.toObject(), stock: old.stock + line.quantity });
+        })
     );
-	order.status = finalStatus;
+    order.status = finalStatus;
     await order.save();
     notifyOrder(order, finalStatus); // "cancelled" or "refunded"
+    sendRefundAlert(order, finalStatus); // tell the admin
+    notifyVendorsOrderClosed(order, finalStatus); // tell the vendors not to ship
 };
 
 // GET /api/orders/my  -> logged-in customer's order history
@@ -133,8 +139,14 @@ export const updateOrderStatus = async (req, res) => {
 		} else {
 			const changed = order.status !== status;
 			order.status = status;
+			if (status === "delivered") order.deliveredAt = new Date();
 			await order.save();
-			if (changed) notifyOrder(order, status); // shipped / delivered (processing has no email)
+			if (changed) {
+				// "delivered" email first, then the feedback request
+				notifyOrder(order, status).then(() => {
+					if (status === "delivered") sendDeliveryFeedback(order);
+				});
+			}
 		}
 		res.json(order);
 	} catch (error) {
@@ -251,8 +263,13 @@ export const vendorUpdateOrderStatus = async (req, res) => {
 
 		const changed = order.status !== status;
 		order.status = status;
+		if (status === "delivered") order.deliveredAt = new Date();
 		await order.save();
-		if (changed) notifyOrder(order, status);
+		if (changed) {
+			notifyOrder(order, status).then(() => {
+				if (status === "delivered") sendDeliveryFeedback(order);
+			});
+		}
 
 		res.json(order);
 	} catch (error) {

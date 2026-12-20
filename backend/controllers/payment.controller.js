@@ -5,6 +5,7 @@ import { stripe } from "../lib/stripe.js";
 import User from "../models/user.model.js";
 import { notifyOrder } from "../lib/orderEmails.js";
 import { sendInvoiceEmail, sendRewardCouponEmail } from "../lib/accountEmails.js";
+import { notifyVendorsNewOrder, sendLowStockAlert } from "../lib/vendorEmails.js";
 
 import {
 	BASE_CURRENCY,
@@ -259,7 +260,9 @@ async function createOrderFromSession(session) {
 	for (const item of items) {
 		const dbProduct = productsById.get(item.id);
 		if (!dbProduct) continue;
-		await Product.findByIdAndUpdate(item.id, { stock: Math.max(0, dbProduct.stock - item.quantity) });
+		const newStock = Math.max(0, dbProduct.stock - item.quantity);
+		await Product.findByIdAndUpdate(item.id, { stock: newStock });
+		sendLowStockAlert(dbProduct, dbProduct.stock, newStock); // only emails when it crosses 5 or hits 0
 	}
 
 	if (session.metadata.couponCode) {
@@ -283,6 +286,7 @@ async function createOrderFromSession(session) {
 
 	notifyOrder(order, "placed");
 	sendInvoiceEmail(order, session.metadata.couponCode);
+	notifyVendorsNewOrder(order);
 	return { order, created: true };
 }
 

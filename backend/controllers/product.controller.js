@@ -6,6 +6,7 @@ import User from "../models/user.model.js";
 import mongoose from "mongoose";
 import { getTrendRows } from "../lib/trendEngine.js";
 import { scheduleMatching } from "../lib/matcher.js";
+import { notifyProductChange } from "../lib/productAlerts.js";
 
 // keeps only valid departments, no duplicates; null if nothing valid was picked
 const parseGenders = (value) => {
@@ -254,6 +255,8 @@ export const updateProduct = async (req, res) => {
 			return res.status(404).json({ message: "Product not found" });
 		}
 
+		const before = { price: product.price, stock: product.stock };
+
 		const { name, description, price, category, image, stock, genders } = req.body;
 
 		if (stock !== undefined) {
@@ -285,6 +288,8 @@ export const updateProduct = async (req, res) => {
 		}
 
 		const updatedProduct = await product.save();
+
+		notifyProductChange(before, updatedProduct);
 
 		// keep the Redis cache of featured products in sync
 		if (updatedProduct.isFeatured) {
@@ -442,10 +447,12 @@ export const updateStock = async (req, res) => {
 			return res.status(400).json({ message: "stock must be a non-negative number" });
 		}
 
+		const before = await Product.findById(req.params.id).select("price stock").lean();
 		const product = await Product.findByIdAndUpdate(req.params.id, { stock: Number(stock) }, { new: true });
 		if (!product) {
 			return res.status(404).json({ message: "Product not found" });
 		}
+		notifyProductChange(before, product);
 
 		res.json(product);
 	} catch (error) {
@@ -511,6 +518,10 @@ export const updateVendorProduct = async (req, res) => {
 		if (!product) {
 			return res.status(404).json({ message: "Product not found" });
 		}
+
+		const before = { price: product.price, stock: product.stock };
+
+
 		if (req.user.role === "vendor" && String(product.vendor) !== String(req.user._id)) {
 			return res.status(403).json({ message: "You can only edit your own products" });
 		}
@@ -544,6 +555,7 @@ export const updateVendorProduct = async (req, res) => {
 		}
 
 		await product.save();
+		notifyProductChange(before, product);
 		if (product.isFeatured) await updateFeaturedProductsCache(); // keep the homepage's cached featured list in sync
 		scheduleMatching();
 		res.json(product);

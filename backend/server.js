@@ -14,6 +14,7 @@ import orderRoutes from "./routes/order.route.js";
 import wishlistRoutes from "./routes/wishlist.route.js";
 import userRoutes from "./routes/user.route.js";
 import categoryRoutes from "./routes/category.route.js";
+import { startJobs } from "./lib/jobs.js";
 
 import { connectDB } from "./lib/db.js";
 
@@ -55,5 +56,5 @@ if (process.env.NODE_ENV === "production") {
 
 app.listen(PORT, () => {
 	console.log("Server is running on http://localhost:" + PORT);
-	connectDB();
+	connectDB().then(startJobs);
 });
