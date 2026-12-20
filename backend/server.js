@@ -17,6 +17,7 @@ import categoryRoutes from "./routes/category.route.js";
 import { startJobs } from "./lib/jobs.js";
 
 import { connectDB } from "./lib/db.js";
+import supportRoutes from "./routes/support.route.js";
 
 dotenv.config();
 
@@ -45,6 +46,7 @@ app.use("/api/orders", orderRoutes);
 app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/categories", categoryRoutes);
+app.use("/api/support", supportRoutes);
 
 if (process.env.NODE_ENV === "production") {
 	app.use(express.static(path.join(__dirname, "/frontend/dist")));

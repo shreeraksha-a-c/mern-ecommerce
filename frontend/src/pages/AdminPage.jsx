@@ -1,5 +1,6 @@
 //import { BarChart, PlusCircle, ShoppingBasket, PackageCheck } from "lucide-react";
-import { BarChart, PlusCircle, ShoppingBasket, PackageCheck, Ticket, Users, Tags, TrendingUp } from "lucide-react";
+import { BarChart, PlusCircle, ShoppingBasket, PackageCheck, Ticket, Users, Tags, TrendingUp, LifeBuoy } from "lucide-react";
+import SupportTab from "../components/SupportTab";
 import TrendsTable from "../components/TrendsTable";
 import { useEffect, useState } from "react";
 
@@ -23,6 +24,7 @@ const tabs = [
 	{ id: "create", label: "Create Product", icon: PlusCircle },
 	{ id: "products", label: "Products", icon: ShoppingBasket },
 	{ id: "orders", label: "Customer Orders", icon: PackageCheck },
+	{ id: "support", label: "Support", icon: LifeBuoy },
 	{ id: "users", label: "Users", icon: Users },
 	{ id: "coupons", label: "Coupons", icon: Ticket },
 	{ id: "categories", label: "Categories", icon: Tags },
@@ -73,6 +75,7 @@ const AdminPage = () => {
 					{activeTab === "categories" && <CategoriesTab />}
 					{activeTab === "analytics" && <AnalyticsTab />}
 					{activeTab === "trends" && <TrendsTable url='/products/insights' />}
+					{activeTab === "support" && <SupportTab />}
 				</div>
 			</div>
 		</div>

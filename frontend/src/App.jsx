@@ -23,6 +23,7 @@ import LoadingSpinner from "./components/LoadingSpinner";
 import CollectionPage from "./pages/CollectionPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
+import SupportPage from "./pages/SupportPage";
 
 import { useUserStore } from "./stores/useUserStore";
 import { useCartStore } from "./stores/useCartStore";
@@ -72,6 +73,10 @@ function App() {
 					<Route path='/wishlist' element={<WishlistPage />} />
 					<Route path='/cart' element={user ? <CartPage /> : <Navigate to='/login' />} />
 					<Route path='/orders' element={user ? <OrdersPage /> : <Navigate to='/login' />} />
+					<Route
+						path='/support'
+						element={!user ? <Navigate to='/login' /> : user.role === "admin" ? <Navigate to='/secret-dashboard' /> : <SupportPage />}
+					/>
 					<Route path='/profile' element={user ? <ProfilePage /> : <Navigate to='/login' />} />
 					<Route
 						path='/purchase-success'

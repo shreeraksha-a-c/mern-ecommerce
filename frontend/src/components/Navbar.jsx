@@ -15,6 +15,7 @@ import {
 	Sparkles,
 	TrendingUp,
 	Award,
+	LifeBuoy,
 } from "lucide-react";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useUserStore } from "../stores/useUserStore";
@@ -266,6 +267,17 @@ const Navbar = () => {
 												<Package size={16} className='text-gray-500' />
 												My Orders
 											</Link>
+
+											{user?.role !== "admin" && (
+												<Link
+													to='/support'
+													onClick={() => setUserMenuOpen(false)}
+													className='flex items-center gap-2.5 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 transition'
+												>
+													<LifeBuoy size={16} className='text-gray-500' />
+													Help & Support
+												</Link>
+											)}
 
 											{isVendor && (
 												<Link
