@@ -6,6 +6,7 @@ import { PASSWORD_RULES, isStrongPassword } from "../lib/passwordRules";
 import { useUserStore } from "../stores/useUserStore";
 import AuthLayout from "../components/AuthLayout";
 import PasswordInput from "../components/PasswordInput";
+import GoogleLogin from "../components/GoogleLogin";
 
 const fields = [
 	{ id: "name", label: "Full name", type: "text", autoComplete: "name", placeholder: "John Doe" },
@@ -158,6 +159,7 @@ const SignUpPage = () => {
 					)}
 				</button>
 			</form>
+			<GoogleLogin />
 		</AuthLayout>
 	);
 };
