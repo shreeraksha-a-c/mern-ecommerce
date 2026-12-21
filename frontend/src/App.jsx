@@ -26,6 +26,7 @@ import ResetPasswordPage from "./pages/ResetPasswordPage";
 import SupportPage from "./pages/SupportPage";
 import DialogHost from "./components/DialogHost";
 import LoadingOverlay from "./components/LoadingOverlay";
+import PriceAlerts from "./components/PriceAlerts";
 
 import { useUserStore } from "./stores/useUserStore";
 import { useCartStore } from "./stores/useCartStore";
@@ -59,6 +60,8 @@ function App() {
 	return (
 		<div className='flex min-h-screen flex-col'>
 			<Navbar />
+			{/* Cart price-change monitoring */}
+			{user?.role === "customer" && <PriceAlerts userId={user._id} />}
 			<main className='flex-1'>
 				<Routes>
 					{/* Public Routes */}
