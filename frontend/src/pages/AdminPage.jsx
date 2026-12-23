@@ -1,7 +1,6 @@
 //import { BarChart, PlusCircle, ShoppingBasket, PackageCheck } from "lucide-react";
-import { BarChart, PlusCircle, ShoppingBasket, PackageCheck, Ticket, Users, Tags, TrendingUp } from "lucide-react";
+import { BarChart, PlusCircle, ShoppingBasket, PackageCheck, Ticket, Users, Tags, TrendingUp, BadgePercent } from "lucide-react";
 import TrendsTable from "../components/TrendsTable";
-import { BarChart, PlusCircle, ShoppingBasket, PackageCheck, Ticket, Users, Tags, BadgePercent } from "lucide-react";
 import { useEffect, useState } from "react";
 
 
