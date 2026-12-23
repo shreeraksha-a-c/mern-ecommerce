@@ -6,6 +6,11 @@ import { updateFeaturedProductsCache } from "./product.controller.js";
 
 const SNOOZE_DAYS = 14; // a rejected suggestion stays hidden this long
 
+// vendors see and decide only on their own products; admins see everything
+const vendorIdOf = (user) => (user.role === "vendor" ? String(user._id) : null);
+const ownsProduct = (user, product) => user.role !== "vendor" || String(product.vendor) === String(user._id);
+const NOT_YOURS = { status: 403, message: "You can only decide on your own products" };
+
 const sendError = (res, where, error) => {
 	console.log(`Error in ${where}`, error.message);
 	if (error.code === 11000) {
@@ -31,32 +36,41 @@ const findSuggestion = async (productId) => {
 	return suggestions.find((s) => s.product._id === productId);
 };
 
-// checks shared by accept and reject; returns an error response or null
-const checkCanDecide = async (productId) => {
-	if (!mongoose.isValidObjectId(productId)) return { status: 400, message: "Invalid product id" };
+// checks shared by accept and reject: valid id, product exists, caller owns it, no active decision yet.
+// Returns { error } or { product }. Ownership is checked first, so a vendor learns nothing about others' products.
+const loadDecidableProduct = async (req, productId) => {
+	if (!mongoose.isValidObjectId(productId)) return { error: { status: 400, message: "Invalid product id" } };
+	const product = await Product.findById(productId);
+	if (!product) return { error: { status: 404, message: "Product not found" } };
+	if (!ownsProduct(req.user, product)) return { error: NOT_YOURS };
 	await expireOldRejections({ product: productId });
 	if (await DiscountDecision.exists({ product: productId, status: "active" })) {
-		return { status: 409, message: "This product already has an active decision. Undo it first." };
+		return { error: { status: 409, message: "This product already has an active decision. Undo it first." } };
 	}
-	return null;
+	return { product };
 };
 
-// GET /api/discounts  (admin)
+// GET /api/discounts  (admin: every product, vendor: only their own)
 // FSN summary, current suggestions (minus ones already decided), restock alerts and active decisions
 export const getDiscountSuggestions = async (req, res) => {
 	try {
+		const vendorId = vendorIdOf(req.user);
+		const scope = vendorId ? `?vendor_id=${vendorId}` : "";
 		await expireOldRejections();
-		const [fsn, discounts, decisions] = await Promise.all([
-			callAnalytics("/fsn"),
-			callAnalytics("/discounts"),
+		const [fsn, discounts, allDecisions] = await Promise.all([
+			callAnalytics(`/fsn${scope}`),
+			callAnalytics(`/discounts${scope}`),
 			DiscountDecision.find({ status: "active" })
-				.populate("product", "name image price category")
+				.populate("product", "name image price category vendor")
 				.populate("decidedBy", "name")
 				.sort({ createdAt: -1 })
 				.lean(),
 		]);
+		const decisions = vendorId
+			? allDecisions.filter((d) => d.product && String(d.product.vendor) === vendorId)
+			: allDecisions;
 
-		const decided = new Set(decisions.map((d) => String(d.product?._id ?? d.product)));
+		const decided = new Set(allDecisions.map((d) => String(d.product?._id ?? d.product)));
 		const suggestions = discounts.suggestions.filter((s) => !decided.has(s.product._id));
 		const count = (priority) => suggestions.filter((s) => s.priority === priority).length;
 
@@ -81,19 +95,18 @@ export const getDiscountSuggestions = async (req, res) => {
 	}
 };
 
-// POST /api/discounts/:productId/accept  (admin) - applies the suggested discount to the product's price
+// POST /api/discounts/:productId/accept  (admin, or the vendor who owns the product)
+// applies the suggested discount to the product's price
 export const acceptDiscount = async (req, res) => {
 	try {
 		const { productId } = req.params;
-		const blocked = await checkCanDecide(productId);
-		if (blocked) return res.status(blocked.status).json({ message: blocked.message });
+		const { error, product } = await loadDecidableProduct(req, productId);
+		if (error) return res.status(error.status).json({ message: error.message });
 
 		const suggestion = await findSuggestion(productId);
 		if (!suggestion) {
 			return res.status(404).json({ message: "The Discount Engine has no suggestion for this product right now" });
 		}
-		const product = await Product.findById(productId);
-		if (!product) return res.status(404).json({ message: "Product not found" });
 
 		const pct = suggestion.suggested_discount_pct;
 		const originalPrice = product.price;
@@ -126,19 +139,18 @@ export const acceptDiscount = async (req, res) => {
 	}
 };
 
-// POST /api/discounts/:productId/reject  (admin) - hides the suggestion for SNOOZE_DAYS
+// POST /api/discounts/:productId/reject  (admin, or the vendor who owns the product)
+// hides the suggestion for SNOOZE_DAYS
 export const rejectDiscount = async (req, res) => {
 	try {
 		const { productId } = req.params;
-		const blocked = await checkCanDecide(productId);
-		if (blocked) return res.status(blocked.status).json({ message: blocked.message });
+		const { error, product } = await loadDecidableProduct(req, productId);
+		if (error) return res.status(error.status).json({ message: error.message });
 
 		const suggestion = await findSuggestion(productId);
 		if (!suggestion) {
 			return res.status(404).json({ message: "The Discount Engine has no suggestion for this product right now" });
 		}
-		const product = await Product.findById(productId).select("price");
-		if (!product) return res.status(404).json({ message: "Product not found" });
 
 		const decision = await DiscountDecision.create({
 			product: product._id,
@@ -157,7 +169,7 @@ export const rejectDiscount = async (req, res) => {
 	}
 };
 
-// POST /api/discounts/decisions/:decisionId/undo  (admin)
+// POST /api/discounts/decisions/:decisionId/undo  (admin, or the vendor who owns the product)
 // accepted -> original price restored; rejected -> the suggestion comes back
 export const undoDecision = async (req, res) => {
 	try {
@@ -168,10 +180,13 @@ export const undoDecision = async (req, res) => {
 		if (!decision || decision.status !== "active") {
 			return res.status(404).json({ message: "No active decision with this id" });
 		}
+		const product = await Product.findById(decision.product);
+		if (req.user.role === "vendor" && (!product || !ownsProduct(req.user, product))) {
+			return res.status(NOT_YOURS.status).json({ message: NOT_YOURS.message });
+		}
 
 		let message = "Rejection undone, the suggestion is back";
 		if (decision.action === "accepted") {
-			const product = await Product.findById(decision.product);
 			if (!product) {
 				message = "Discount undone (the product no longer exists)";
 			} else if (Math.abs(product.price - decision.newPrice) > 0.005) {

@@ -1,5 +1,5 @@
 import express from "express";
-import { adminRoute, protectRoute } from "../middleware/auth.middleware.js";
+import { protectRoute, vendorRoute } from "../middleware/auth.middleware.js";
 import {
 	acceptDiscount,
 	getDiscountSuggestions,
@@ -9,9 +9,11 @@ import {
 
 const router = express.Router();
 
-router.get("/", protectRoute, adminRoute, getDiscountSuggestions);
-router.post("/decisions/:decisionId/undo", protectRoute, adminRoute, undoDecision);
-router.post("/:productId/accept", protectRoute, adminRoute, acceptDiscount);
-router.post("/:productId/reject", protectRoute, adminRoute, rejectDiscount);
+// vendorRoute lets in vendors and admins; the controller limits vendors to their own products
+
+router.get("/", protectRoute, vendorRoute, getDiscountSuggestions);
+router.post("/decisions/:decisionId/undo", protectRoute, vendorRoute, undoDecision);
+router.post("/:productId/accept", protectRoute, vendorRoute, acceptDiscount);
+router.post("/:productId/reject", protectRoute, vendorRoute, rejectDiscount);
 
 export default router;

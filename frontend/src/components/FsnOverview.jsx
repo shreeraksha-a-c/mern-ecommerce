@@ -61,7 +61,7 @@ const FsnOverview = ({ fsn, deadStock, formatPrice }) => {
 
 			{/* Dead stock */}
 			<section className='card lg:col-span-3'>
-				<div className={`px-5 py-4 ${deadStock.length > 0 ? "border-b border-gray-200" : ""}`}>
+				<div className='border-b border-gray-200 px-5 py-4'>
 					<h3 className='font-semibold text-gray-900'>Dead stock</h3>
 					<p className='text-sm text-gray-500'>
 						{deadStock.length === 0
