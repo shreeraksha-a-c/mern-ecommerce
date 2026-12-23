@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useProductStore } from "../stores/useProductStore";
 import { useOrderStore } from "../stores/useOrderStore";
 import { useCurrencyStore } from "../stores/useCurrencyStore";
+import DiscountsTab from "../components/DiscountsTab";
 import {
 	Store,
 	PackagePlus,
@@ -195,7 +196,7 @@ const VendorPage = () => {
 				>
 					Low Stock Alerts ({lowStockProducts.length})
 				</button>
-								<button
+				<button
 					onClick={() => setActiveTab("trends")}
 					className={`flex items-center gap-1.5 border-b-2 pb-3 text-sm font-medium transition ${
 						activeTab === "trends"
@@ -206,10 +207,21 @@ const VendorPage = () => {
 					<TrendingUp size={15} />
 					My Trends
 				</button>
+				<button
+					onClick={() => setActiveTab("discounts")}
+					className={`border-b-2 pb-3 text-sm font-medium transition ${
+						activeTab === "discounts"
+							? "border-emerald-600 text-emerald-700 font-bold"
+							: "border-transparent text-gray-500 hover:text-gray-900"
+					}`}
+				>
+					Discounts
+				</button>
 			</div>
 
 			{/* Content Panels */}
 			<div className='mt-6'>
+				{activeTab === "discounts" && <DiscountsTab />}
 				{/* Products Tab */}
 				{activeTab === "products" && (
 					<div className='card overflow-hidden'>

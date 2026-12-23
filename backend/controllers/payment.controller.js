@@ -270,6 +270,9 @@ async function createOrderFromSession(session) {
 		const newStock = Math.max(0, dbProduct.stock - item.quantity);
 		await Product.findByIdAndUpdate(item.id, { stock: newStock });
 		sendLowStockAlert(dbProduct, dbProduct.stock, newStock); // only emails when it crosses 5 or hits 0
+		await Product.updateOne({ _id: item.id }, [
+			{ $set: { stock: { $max: [0, { $subtract: ["$stock", item.quantity] }] } } },
+		]);
 	}
 
 	if (session.metadata.couponCode) {
