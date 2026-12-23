@@ -250,7 +250,9 @@ async function createOrderFromSession(session) {
 	for (const item of items) {
 		const dbProduct = productsById.get(item.id);
 		if (!dbProduct) continue;
-		await Product.findByIdAndUpdate(item.id, { stock: Math.max(0, dbProduct.stock - item.quantity) });
+		await Product.updateOne({ _id: item.id }, [
+			{ $set: { stock: { $max: [0, { $subtract: ["$stock", item.quantity] }] } } },
+		]);
 	}
 
 	// a user-specific coupon is single-use
