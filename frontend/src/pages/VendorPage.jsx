@@ -17,12 +17,15 @@ import {
 	DollarSign,
 	Layers,
 	Pencil,
+	TrendingUp,
 } from "lucide-react";
 //import { categories, getCategoryName } from "../lib/categories";
+import TrendsTable from "../components/TrendsTable";
 import { getCategoryName } from "../lib/categories";
 import { useCategoryStore } from "../stores/useCategoryStore";
 import toast from "react-hot-toast";
 import EditProductModal from "../components/EditProductModal";
+import GenderPicker from "../components/GenderPicker";
 
 const VendorPage = () => {
 	const categories = useCategoryStore((s) => s.categories);
@@ -54,6 +57,7 @@ const VendorPage = () => {
 		category: "",
 		stock: "10",
 		image: "",
+		genders: ["women", "men"],
 	});
 
 	useEffect(() => {
@@ -86,7 +90,7 @@ const VendorPage = () => {
 		});
 
 		if (success) {
-			setNewProduct({ name: "", description: "", price: "", category: "", stock: "10", image: "" });
+			setNewProduct({ name: "", description: "", price: "", category: "", stock: "10", image: "", genders: ["women", "men", "kids"] });			
 			setShowAddModal(false);
 			fetchLowStockProducts(5);
 		}
@@ -177,6 +181,17 @@ const VendorPage = () => {
 				>
 					Low Stock Alerts ({lowStockProducts.length})
 				</button>
+								<button
+					onClick={() => setActiveTab("trends")}
+					className={`flex items-center gap-1.5 border-b-2 pb-3 text-sm font-medium transition ${
+						activeTab === "trends"
+							? "border-emerald-600 text-emerald-700 font-bold"
+							: "border-transparent text-gray-500 hover:text-gray-900"
+					}`}
+				>
+					<TrendingUp size={15} />
+					My Trends
+				</button>
 			</div>
 
 			{/* Content Panels */}
@@ -246,7 +261,7 @@ const VendorPage = () => {
 												<button
 													onClick={() => setEditing(p)}
 													className='rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-emerald-700'
-													title='Edit price & stock'
+													title='Edit product'
 												>
 													<Pencil size={16} />
 												</button>
@@ -391,6 +406,8 @@ const VendorPage = () => {
 						)}
 					</div>
 				)}
+				{/* Trends Tab */}
+				{activeTab === "trends" && <TrendsTable url='/products/insights/mine' />}
 			</div>
 			
 			{editing && (
@@ -488,6 +505,11 @@ const VendorPage = () => {
 									))}
 								</select>
 							</div>
+
+							<GenderPicker
+								value={newProduct.genders}
+								onChange={(genders) => setNewProduct({ ...newProduct, genders })}
+							/>
 
 							<div>
 								<label className='label'>Product Image</label>

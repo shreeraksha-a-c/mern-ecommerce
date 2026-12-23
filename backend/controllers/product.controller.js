@@ -1,9 +1,18 @@
 import { redis } from "../lib/redis.js";
 import cloudinary from "../lib/cloudinary.js";
-import Product from "../models/product.model.js";
+import Product, { GENDERS } from "../models/product.model.js";
 import Order from "../models/order.model.js";
 import User from "../models/user.model.js";
 import mongoose from "mongoose";
+import { getTrendRows } from "../lib/trendEngine.js";
+
+// keeps only valid departments, no duplicates; null if nothing valid was picked
+const parseGenders = (value) => {
+	if (!Array.isArray(value)) return null;
+	const clean = [...new Set(value.filter((g) => GENDERS.includes(g)))];
+	return clean.length ? clean : null;
+};
+const GENDERS_ERROR = { message: "Pick at least one gender" };
 
 // returns a non-negative whole number, or null when the value isn't one
 const parseStock = (value) => {
@@ -50,7 +59,10 @@ export const getFeaturedProducts = async (req, res) => {
 
 export const createProduct = async (req, res) => {
 	try {
-		const { name, description, price, image, category, stock } = req.body;
+		const { name, description, price, image, category, stock, genders } = req.body;
+
+		const gendersValue = genders === undefined ? ["women", "men"] : parseGenders(genders);
+		if (!gendersValue) return res.status(400).json(GENDERS_ERROR);
 
 		let stockValue = 0;
 		if (stock !== undefined) {
@@ -73,6 +85,7 @@ export const createProduct = async (req, res) => {
 			image: cloudinaryResponse?.secure_url ? cloudinaryResponse.secure_url : "",
 			category,
 			stock: stockValue,
+			genders: gendersValue,
 		});
 
 		res.status(201).json(product);
@@ -162,10 +175,18 @@ export const getRecommendedProducts = async (req, res) => {
 	}
 };
 
+// GET /api/products/category/:category?gender=women
 export const getProductsByCategory = async (req, res) => {
 	const { category } = req.params;
+	const { gender } = req.query;
 	try {
-		const products = await Product.find({ category });
+		const filter = { category };
+		if (GENDERS.includes(gender)) {
+			filter.$or = [{ genders: gender }];
+			// never-tagged products count as unisex: Women and Men, not Kids
+			if (gender !== "kids") filter.$or.push({ genders: { $exists: false } });
+		}
+		const products = await Product.find(filter);
 		res.json({ products });
 	} catch (error) {
 		console.log("Error in getProductsByCategory controller", error.message);
@@ -201,6 +222,23 @@ async function updateFeaturedProductsCache() {
 	}
 }
 
+// uploads a new image (data URL), then removes the old one if it was on our Cloudinary
+const replaceProductImage = async (product, image) => {
+	const oldImage = product.image;
+	const uploaded = await cloudinary.uploader.upload(image, { folder: "products" });
+	product.image = uploaded.secure_url;
+
+	// seeded products use /public or Unsplash images - only delete what we uploaded
+	if (oldImage?.includes("res.cloudinary.com")) {
+		const publicId = oldImage.split("/").pop().split(".")[0];
+		try {
+			await cloudinary.uploader.destroy(`products/${publicId}`);
+		} catch (error) {
+			console.log("error deleting old image from cloudinary", error.message);
+		}
+	}
+};
+
 // ---------------------------------------------------------------------------
 // NEW: update, search/filter, bestsellers, trending
 // ---------------------------------------------------------------------------
@@ -213,7 +251,7 @@ export const updateProduct = async (req, res) => {
 			return res.status(404).json({ message: "Product not found" });
 		}
 
-		const { name, description, price, category, image, stock } = req.body;
+		const { name, description, price, category, image, stock, genders } = req.body;
 
 		if (stock !== undefined) {
 			const stockValue = parseStock(stock);
@@ -226,6 +264,11 @@ export const updateProduct = async (req, res) => {
 		if (name !== undefined) product.name = name;
 		if (description !== undefined) product.description = description;
 		if (category !== undefined) product.category = category;
+		if (genders !== undefined) {
+			const gendersValue = parseGenders(genders);
+			if (!gendersValue) return res.status(400).json(GENDERS_ERROR);
+			product.genders = gendersValue;
+		}
 		if (price !== undefined) {
 			if (Number.isNaN(Number(price)) || Number(price) < 0) {
 				return res.status(400).json({ message: "Price must be a non-negative number" });
@@ -234,17 +277,8 @@ export const updateProduct = async (req, res) => {
 		}
 
 		// only upload when a new image (base64 / data URL) is sent; an existing http(s) URL means "unchanged"
-		if (image && !image.startsWith("http")) {
-			if (product.image) {
-				const publicId = product.image.split("/").pop().split(".")[0];
-				try {
-					await cloudinary.uploader.destroy(`products/${publicId}`);
-				} catch (error) {
-					console.log("error deleting old image from cloudinary", error.message);
-				}
-			}
-			const cloudinaryResponse = await cloudinary.uploader.upload(image, { folder: "products" });
-			product.image = cloudinaryResponse.secure_url;
+		if (typeof image === "string" && image.startsWith("data:image/")) {
+			await replaceProductImage(product, image);
 		}
 
 		const updatedProduct = await product.save();
@@ -345,25 +379,51 @@ const getTopSelling = async ({ days, limit }) => {
 	]);
 };
 
-// GET /api/products/bestsellers?limit=5   (public) - all-time top sellers
+// full product docs for these ids, in the same order, skipping deleted products
+const productsInOrder = async (ids) => {
+	const products = await Product.find({ _id: { $in: ids } }).lean();
+	const byId = new Map(products.map((p) => [String(p._id), p]));
+	return ids.map((id) => byId.get(String(id))).filter(Boolean);
+};
+
+const parseLimit = (q) => Math.min(Math.max(parseInt(q) || 5, 1), 20);
+
+// GET /api/products/bestsellers?limit=5  (public) - top sellers of the last 30 days
 export const getBestsellers = async (req, res) => {
 	try {
-		const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 20);
-		const bestsellers = await getTopSelling({ limit });
-		res.json(bestsellers);
+		const limit = parseLimit(req.query.limit);
+		const rows = await getTrendRows();
+
+		const ids = rows
+			? rows
+					.filter((r) => r.is_bestseller)
+					.sort((a, b) => b.units_30d - a.units_30d)
+					.slice(0, limit)
+					.map((r) => r.product_id)
+			: (await getTopSelling({ limit })).map((r) => r.product._id); // engine offline: all-time top sellers
+
+		res.json(await productsInOrder(ids));
 	} catch (error) {
 		console.log("Error in getBestsellers controller", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });
 	}
 };
 
-// GET /api/products/trending?days=7&limit=5   (public) - top sellers in the last N days
+// GET /api/products/trending?limit=5  (public) - selling much faster this week than last week
 export const getTrending = async (req, res) => {
 	try {
-		const days = Math.min(Math.max(parseInt(req.query.days) || 7, 1), 365);
-		const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 20);
-		const trending = await getTopSelling({ days, limit });
-		res.json(trending);
+		const limit = parseLimit(req.query.limit);
+		const rows = await getTrendRows();
+
+		const ids = rows
+			? rows
+					.filter((r) => r.is_trending)
+					.sort((a, b) => b.growth_pct - a.growth_pct)
+					.slice(0, limit)
+					.map((r) => r.product_id)
+			: (await getTopSelling({ days: 7, limit })).map((r) => r.product._id); // engine offline: top sellers this week
+
+		res.json(await productsInOrder(ids));
 	} catch (error) {
 		console.log("Error in getTrending controller", error.message);
 		res.status(500).json({ message: "Server error", error: error.message });
@@ -392,10 +452,13 @@ export const updateStock = async (req, res) => {
 
 export const createVendorProduct = async (req, res) => {
 	try {
-		const { name, description, price, image, category, stock } = req.body;
+		const { name, description, price, image, category, stock, genders } = req.body;
 		if (!name || !description || price === undefined || !image || !category) {
 			return res.status(400).json({ message: "name, description, price, image and category are required" });
 		}
+
+		const gendersValue = genders === undefined ? ["women", "men"] : parseGenders(genders);
+		if (!gendersValue) return res.status(400).json(GENDERS_ERROR);
 
 		let stockValue = 0;
 		if (stock !== undefined) {
@@ -415,6 +478,7 @@ export const createVendorProduct = async (req, res) => {
 			image: cloudinaryResponse.secure_url,
 			vendor: req.user._id,
 			stock: stockValue,
+			genders: gendersValue,
 		});
 
 		res.status(201).json(product);
@@ -446,10 +510,15 @@ export const updateVendorProduct = async (req, res) => {
 			return res.status(403).json({ message: "You can only edit your own products" });
 		}
 
-		const { name, description, price, category, stock } = req.body;
+		const { name, description, price, category, stock, genders, image } = req.body;
 		if (name !== undefined) product.name = name;
 		if (description !== undefined) product.description = description;
 		if (category !== undefined) product.category = category;
+		if (genders !== undefined) {
+			const gendersValue = parseGenders(genders);
+			if (!gendersValue) return res.status(400).json(GENDERS_ERROR);
+			product.genders = gendersValue;
+		}
 		if (price !== undefined) {
 			if (Number.isNaN(Number(price)) || Number(price) < 0) {
 				return res.status(400).json({ message: "Price must be a non-negative number" });
@@ -463,6 +532,10 @@ export const updateVendorProduct = async (req, res) => {
 				return res.status(400).json({ message: "stock must be a non-negative whole number" });
 			}
 			product.stock = stockValue;
+		}
+
+		if (typeof image === "string" && image.startsWith("data:image/")) {
+			await replaceProductImage(product, image);
 		}
 
 		await product.save();
@@ -537,3 +610,55 @@ export const getLowStockProducts = async (req, res) => {
 	}
 };
 
+// one row of numbers for the admin/vendor trend tables (zeros if it didn't sell in 30 days)
+const insightRow = (product, r) => ({
+	_id: product._id,
+	name: product.name,
+	image: product.image,
+	category: product.category,
+	price: product.price,
+	stock: product.stock,
+	unitsSold30d: r?.units_30d ?? 0,
+	revenue30d: r?.revenue_30d ?? 0,
+	recent7d: r?.recent_7d ?? 0,
+	prev7d: r?.prev_7d ?? 0,
+	growthPct: r?.growth_pct ?? 0,
+	isTrending: r?.is_trending ?? false,
+	isBestseller: r?.is_bestseller ?? false,
+});
+
+const ENGINE_OFFLINE = { message: "Trend engine is offline. Start the ai-service to see these numbers." };
+
+// GET /api/products/insights  (admin) - every product that sold in the last 30 days
+export const getTrendInsights = async (req, res) => {
+	try {
+		const rows = await getTrendRows();
+		if (!rows) return res.status(503).json(ENGINE_OFFLINE);
+
+		const rowById = new Map(rows.map((r) => [r.product_id, r]));
+		const products = await Product.find({ _id: { $in: rows.map((r) => r.product_id) } }).lean();
+		res.json(
+			products.map((p) => insightRow(p, rowById.get(String(p._id)))).sort((a, b) => b.unitsSold30d - a.unitsSold30d)
+		);
+	} catch (error) {
+		console.log("Error in getTrendInsights controller", error.message);
+		res.status(500).json({ message: "Server error", error: error.message });
+	}
+};
+
+// GET /api/products/insights/mine  (vendor) - only this vendor's own products
+export const getMyTrendInsights = async (req, res) => {
+	try {
+		const rows = await getTrendRows();
+		if (!rows) return res.status(503).json(ENGINE_OFFLINE);
+
+		const rowById = new Map(rows.map((r) => [r.product_id, r]));
+		const products = await Product.find({ vendor: req.user._id }).lean();
+		res.json(
+			products.map((p) => insightRow(p, rowById.get(String(p._id)))).sort((a, b) => b.unitsSold30d - a.unitsSold30d)
+		);
+	} catch (error) {
+		console.log("Error in getMyTrendInsights controller", error.message);
+		res.status(500).json({ message: "Server error", error: error.message });
+	}
+};

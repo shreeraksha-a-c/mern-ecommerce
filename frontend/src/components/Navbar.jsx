@@ -13,6 +13,8 @@ import {
 	ChevronDown,
 	Globe,
 	Sparkles,
+	TrendingUp,
+	Award,
 } from "lucide-react";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useUserStore } from "../stores/useUserStore";
@@ -105,19 +107,19 @@ const Navbar = () => {
 				id: "women",
 				label: "Women",
 				description: "Trending fashion, accessories and footwear for women",
-				categories,
+				categories: categories.filter((c) => !c.genders?.length || c.genders.includes("women")),
 			},
 			{
 				id: "men",
 				label: "Men",
 				description: "Modern wardrobe essentials, suits and footwear for men",
-				categories,
+				categories: categories.filter((c) => !c.genders?.length || c.genders.includes("men")),
 			},
 			{
 				id: "kids",
 				label: "Kids",
 				description: "Playful, comfortable outfits and gear for kids",
-				categories: categories.filter((c) => c.slug !== "suits"),
+				categories: categories.filter((c) => !c.genders?.length || c.genders.includes("kids")),
 			},
 		],
 		[categories]
@@ -404,6 +406,26 @@ const Navbar = () => {
 							</div>
 						);
 					})}
+					{[
+						{ to: "/collections/featured", label: "Featured", icon: Sparkles },
+						{ to: "/collections/trending", label: "Trending", icon: TrendingUp },
+						{ to: "/collections/bestsellers", label: "Bestsellers", icon: Award },
+					].map(({ to, label, icon: Icon }) => (
+						<NavLink
+							key={to}
+							to={to}
+							className={({ isActive }) =>
+								`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-sm font-semibold transition-colors ${
+									isActive
+										? "border-brand-600 text-brand-700"
+										: "border-transparent text-gray-700 hover:text-brand-600"
+								}`
+							}
+						>
+							<Icon size={14} />
+							{label}
+						</NavLink>
+					))}
 				</nav>
 			</div>
 		</header>

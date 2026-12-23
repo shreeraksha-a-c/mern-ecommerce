@@ -17,7 +17,9 @@ import {
 	updateStock,
 	updateVendorProduct,
 	//getCategories, 
-	getLowStockProducts,
+	getLowStockProducts,	
+	getTrendInsights,
+	getMyTrendInsights,
 	getProductById
 } from "../controllers/product.controller.js";
 import { adminRoute, optionalAuth, protectRoute, vendorRoute } from "../middleware/auth.middleware.js";
@@ -29,6 +31,8 @@ router.get("/featured", getFeaturedProducts);
 router.get("/search", searchProducts);
 router.get("/bestsellers", getBestsellers);
 router.get("/trending", getTrending);
+router.get("/insights", protectRoute, adminRoute, getTrendInsights);
+router.get("/insights/mine", protectRoute, vendorRoute, getMyTrendInsights);
 router.get("/category/:category", getProductsByCategory);
 router.get("/recommendations", optionalAuth, getRecommendedProducts);
 //router.get("/categories", getCategories);

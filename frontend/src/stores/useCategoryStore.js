@@ -16,9 +16,9 @@ export const useCategoryStore = create((set, get) => ({
 		}
 	},
 
-	createCategory: async ({ name, image }) => {
+	createCategory: async ({ name, image, genders }) => {
 		try {
-			await axios.post("/categories", { name, image });
+			await axios.post("/categories", { name, image, genders });
 			await get().fetchCategories();
 			toast.success("Category created");
 			return true;
@@ -28,14 +28,14 @@ export const useCategoryStore = create((set, get) => ({
 		}
 	},
 
-	renameCategory: async (id, name) => {
+	renameCategory: async (id, name, genders) => {
 		try {
-			await axios.put(`/categories/${id}`, { name });
+			await axios.put(`/categories/${id}`, { name, genders });
 			await get().fetchCategories();
-			toast.success("Category renamed");
+			toast.success("Category updated");
 			return true;
 		} catch (error) {
-			toast.error(error.response?.data?.message || "Failed to rename category");
+			toast.error(error.response?.data?.message || "Failed to update category");
 			return false;
 		}
 	},

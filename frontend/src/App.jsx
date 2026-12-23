@@ -20,6 +20,7 @@ import VendorPage from "./pages/VendorPage";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import LoadingSpinner from "./components/LoadingSpinner";
+import CollectionPage from "./pages/CollectionPage";
 
 import { useUserStore } from "./stores/useUserStore";
 import { useCartStore } from "./stores/useCartStore";
@@ -60,6 +61,7 @@ function App() {
 					<Route path='/category/:category' element={<CategoryPage />} />
 					<Route path='/search' element={<SearchPage />} />
 					<Route path='/product/:id' element={<ProductDetailPage />} />
+					<Route path='/collections/:type' element={<CollectionPage />} />
 
 					{/* Guest Only Routes */}
 					<Route path='/signup' element={!user ? <SignUpPage /> : <Navigate to='/' />} />

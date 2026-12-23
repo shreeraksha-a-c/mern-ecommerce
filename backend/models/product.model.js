@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-
+export const GENDERS = ["women", "men", "kids"];
 const productSchema = new mongoose.Schema(
 	{
 		name: {
@@ -22,6 +22,10 @@ const productSchema = new mongoose.Schema(
 		category: {
 			type: String,
 			required: true,
+		},
+		genders: {
+			type: [{ type: String, enum: GENDERS }],
+			default: ["women", "men"], // unisex
 		},
 		isFeatured: {
 			type: Boolean,

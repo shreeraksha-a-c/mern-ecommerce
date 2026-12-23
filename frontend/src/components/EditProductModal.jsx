@@ -1,11 +1,26 @@
 import { useState } from "react";
 import { X } from "lucide-react";
+import GenderPicker, { normalizeGenders } from "./GenderPicker";
 
 const EditProductModal = ({ product, onClose, onSave }) => {
 	const [price, setPrice] = useState(String(product.price));
 	const [stock, setStock] = useState(String(product.stock ?? 0));
+	const [genders, setGenders] = useState(normalizeGenders(product.genders));
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
+	const [image, setImage] = useState(null); // new image as a data URL; null = unchanged
+
+	const handleImageChange = (e) => {
+		const file = e.target.files[0];
+		if (!file) return;
+		if (file.size > 5 * 1024 * 1024) {
+			return setError("Image must be under 5 MB");
+		}
+		setError("");
+		const reader = new FileReader();
+		reader.onloadend = () => setImage(reader.result);
+		reader.readAsDataURL(file);
+	};
 
 	const handleSubmit = async (e) => {
 		e.preventDefault();
@@ -17,9 +32,12 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 		if (stock.trim() === "" || !Number.isInteger(stockNum) || stockNum < 0) {
 			return setError("Stock must be a whole number, 0 or more");
 		}
+		if (genders.length === 0) {
+			return setError("Pick at least one gender");
+		}
 		setError("");
 		setSaving(true);
-		const ok = await onSave({ price: priceNum, stock: stockNum });
+		const ok = await onSave({ price: priceNum, stock: stockNum, genders, ...(image && { image }) });
 		setSaving(false);
 		if (ok) onClose();
 	};
@@ -36,6 +54,21 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 				<p className='mt-3 truncate text-sm text-gray-600'>{product.name}</p>
 
 				<form onSubmit={handleSubmit} className='mt-4 space-y-4'>
+										<div>
+						<label className='label'>Image</label>
+						<div className='flex items-center gap-4'>
+							<img
+								src={image || product.image}
+								alt={product.name}
+								className='h-20 w-20 rounded-lg border border-gray-200 object-cover'
+							/>
+							<label className='btn-secondary cursor-pointer text-xs'>
+								Change image
+								<input type='file' accept='image/*' onChange={handleImageChange} className='hidden' />
+							</label>
+						</div>
+						{image && <p className='mt-1 text-xs text-gray-500'>New image will be uploaded when you save</p>}
+					</div>
 					<div>
 						<label className='label'>Price (₹)</label>
 						<input
@@ -58,6 +91,7 @@ const EditProductModal = ({ product, onClose, onSave }) => {
 							className='input'
 						/>
 					</div>
+					<GenderPicker value={genders} onChange={setGenders} />
 					{error && <p className='text-sm text-red-600'>{error}</p>}
 					<div className='flex justify-end gap-3 border-t pt-4'>
 						<button type='button' onClick={onClose} className='btn-secondary'>

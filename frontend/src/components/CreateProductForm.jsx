@@ -3,6 +3,7 @@ import { PlusCircle, Upload, Loader } from "lucide-react";
 import { useProductStore } from "../stores/useProductStore";
 //import { categories } from "../lib/categories";
 import { useCategoryStore } from "../stores/useCategoryStore";
+import GenderPicker from "./GenderPicker";
 
 const CreateProductForm = () => {
 	const categories = useCategoryStore((s) => s.categories);
@@ -12,6 +13,7 @@ const CreateProductForm = () => {
 		price: "",
 		category: "",
 		image: "",
+		genders: ["women", "men"],
 	});
 
 	const { createProduct, loading } = useProductStore();
@@ -20,7 +22,7 @@ const CreateProductForm = () => {
 		e.preventDefault();
 		try {
 			await createProduct(newProduct);
-			setNewProduct({ name: "", description: "", price: "", category: "", image: "" });
+			setNewProduct({ name: "", description: "", price: "", category: "", image: "", genders: ["women", "men"], });
 		} catch {
 			console.log("error creating a product");
 		}
@@ -114,6 +116,10 @@ const CreateProductForm = () => {
 								))}
 							</select>
 						</div>
+						<GenderPicker
+							value={newProduct.genders}
+							onChange={(genders) => setNewProduct({ ...newProduct, genders })}
+						/>
 					</div>
 				</div>
 

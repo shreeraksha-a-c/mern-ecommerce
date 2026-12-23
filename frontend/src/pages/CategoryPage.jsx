@@ -17,8 +17,8 @@ const CategoryPage = () => {
 	const gender = searchParams.get("gender");
 
 	useEffect(() => {
-		fetchProductsByCategory(category);
-	}, [fetchProductsByCategory, category]);
+		fetchProductsByCategory(category, gender);
+	}, [fetchProductsByCategory, category, gender]);
 
 	const baseName = getCategoryName(category);
 	const title = gender && genderLabels[gender] ? `${genderLabels[gender]} ${baseName}` : baseName;

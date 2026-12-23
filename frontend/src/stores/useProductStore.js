@@ -52,10 +52,10 @@ export const useProductStore = create((set) => ({
 		}
 	},
 
-	fetchProductsByCategory: async (category) => {
+		fetchProductsByCategory: async (category, gender) => {
 		set({ loading: true });
 		try {
-			const response = await axios.get(`/products/category/${category}`);
+			const response = await axios.get(`/products/category/${category}`, { params: { gender } });
 			set({ products: response.data.products, loading: false });
 		} catch (error) {
 			set({ error: "Failed to fetch products", loading: false });
@@ -137,7 +137,7 @@ export const useProductStore = create((set) => ({
 
 	fetchBestsellers: async () => {
 		try {
-			const res = await axios.get("/products/bestsellers");
+			const res = await axios.get("/products/bestsellers", { params: { limit: 20 } });
 			set({ bestsellers: res.data || [] });
 		} catch (error) {
 			console.error("Error fetching bestsellers:", error);
@@ -146,7 +146,7 @@ export const useProductStore = create((set) => ({
 
 	fetchTrending: async () => {
 		try {
-			const res = await axios.get("/products/trending");
+			const res = await axios.get("/products/trending", { params: { limit: 20 } });	
 			set({ trending: res.data || [] });
 		} catch (error) {
 			console.error("Error fetching trending products:", error);
