@@ -1,7 +1,9 @@
 
 import asyncio
 import time
+import math
 
+from decimal import Decimal
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -16,7 +18,15 @@ from query_parser import parse_query
 
 from gemini_service import (
     generate_shopping_answer,
-    fallback_response
+    fallback_response,
+    is_outfit_request
+)
+
+from outfit_engine import generate_outfit_response
+
+from recommendation_ranker import (
+    select_preferred_candidates,
+    detect_requested_genders
 )
 
 from response_cache import (
@@ -30,14 +40,12 @@ from response_cache import (
 # CONFIGURATION
 # ==========================================
 
-MAX_CANDIDATES = 10
+VERSION = "2.2.0"
+
+MAX_CANDIDATES = 20
 MAX_RECOMMENDATIONS = 5
 
-# Overall waiting budget for Gemini.
-# This is separate from the SDK HTTP timeout.
 AI_RESPONSE_TIMEOUT = 8
-
-# Limit concurrent Gemini operations.
 MAX_CONCURRENT_AI_REQUESTS = 4
 
 ai_semaphore = asyncio.Semaphore(
@@ -58,7 +66,6 @@ async def lifespan(app: FastAPI):
 
     started = time.perf_counter()
 
-    # Verify MongoDB before accepting requests.
     await asyncio.to_thread(
         client.admin.command,
         "ping"
@@ -66,9 +73,13 @@ async def lifespan(app: FastAPI):
 
     print("MongoDB connection verified.")
 
-    # Load embedding model before customers
-    # begin sending questions.
     await asyncio.to_thread(warmup_model)
+
+    print("Semantic product search ready.")
+    print("Gender-aware recommendation engine ready.")
+    print("Local outfit engine ready.")
+    print("Gemini shopping assistant ready.")
+    print("Response cache ready.")
 
     print(
         f"Wardrobe AI ready in "
@@ -83,10 +94,11 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Wardrobe AI Service",
     description=(
-        "RAG-powered shopping assistant "
-        "and business analytics service"
+        "Hybrid RAG shopping assistant with "
+        "gender-aware recommendations and "
+        "intelligent outfit construction"
     ),
-    version="2.0.0",
+    version=VERSION,
     lifespan=lifespan
 )
 
@@ -130,8 +142,16 @@ class ProductSearchRequest(BaseModel):
 
 
 # ==========================================
-# ERROR RESPONSE
+# COMMON RESPONSE UTILITIES
 # ==========================================
+
+def elapsed_ms(started):
+
+    return round(
+        (time.perf_counter() - started) * 1000,
+        2
+    )
+
 
 def error_response(message, status_code=400):
 
@@ -145,6 +165,40 @@ def error_response(message, status_code=400):
     )
 
 
+def create_response(
+    answer,
+    products,
+    preferences,
+    started,
+    timings=None,
+    engine="local",
+    fallback=False,
+    recommendation_type="clarification",
+    total_price=None,
+    cache_hit=False,
+    rag_enabled=True
+):
+
+    return {
+        "success": True,
+        "assistant": "Wardrobe AI Stylist",
+        "answer": answer,
+        "products": products,
+        "count": len(products),
+        "preferences": preferences,
+        "fallback": fallback,
+        "recommendation_type": recommendation_type,
+        "total_price": total_price,
+        "engine": engine,
+        "rag_enabled": rag_enabled,
+        "cache_hit": cache_hit,
+        "timings": {
+            **(timings or {}),
+            "total_ms": elapsed_ms(started)
+        }
+    }
+
+
 # ==========================================
 # SHOPPING PREFERENCES
 # ==========================================
@@ -155,17 +209,35 @@ def resolve_preferences(request):
         request.query or ""
     )
 
-    # Explicit frontend filters take priority.
+    requested_genders = detect_requested_genders(
+        request.query or ""
+    )
+
+    # Support menswear, womenswear and other
+    # gender aliases recognized by the ranker.
+
+    if len(requested_genders) == 1:
+
+        preferences["gender"] = next(
+            iter(requested_genders)
+        )
+
+    elif len(requested_genders) > 1:
+
+        preferences["gender"] = None
+
     if request.category is not None:
 
         preferences["category"] = (
             request.category.strip().lower()
+            or None
         )
 
     if request.gender is not None:
 
         preferences["gender"] = (
             request.gender.strip().lower()
+            or None
         )
 
     if request.min_price is not None:
@@ -185,6 +257,14 @@ def validate_preferences(preferences):
 
     min_price = preferences.get("min_price")
     max_price = preferences.get("max_price")
+
+    for price in [min_price, max_price]:
+
+        if price is not None:
+
+            if not math.isfinite(price) or price < 0:
+
+                raise ValueError("Invalid budget.")
 
     if (
         min_price is not None
@@ -237,7 +317,8 @@ def validate_preferences(preferences):
 async def retrieve_candidates(
     question,
     preferences,
-    limit=MAX_CANDIDATES
+    limit=MAX_CANDIDATES,
+    outfit_request=False
 ):
 
     embedding_started = time.perf_counter()
@@ -247,37 +328,66 @@ async def retrieve_candidates(
         question
     )
 
-    embedding_time = (
-        time.perf_counter() - embedding_started
+    embedding_time = elapsed_ms(
+        embedding_started
     )
 
     search_started = time.perf_counter()
+
+    min_price = (
+        None
+        if outfit_request
+        else preferences.get("min_price")
+    )
 
     products = await asyncio.to_thread(
         semantic_search,
         query_vector=query_vector,
         category=preferences.get("category"),
         gender=preferences.get("gender"),
-        min_price=preferences.get("min_price"),
+        min_price=min_price,
         max_price=preferences.get("max_price"),
         in_stock=preferences.get("in_stock", True),
         limit=limit
     )
 
-    search_time = (
-        time.perf_counter() - search_started
-    )
-
-    timings = {
-        "embedding_ms": round(
-            embedding_time * 1000, 2
-        ),
-        "retrieval_ms": round(
-            search_time * 1000, 2
-        )
+    return products, {
+        "embedding_ms": embedding_time,
+        "retrieval_ms": elapsed_ms(search_started)
     }
 
-    return products, timings
+
+# ==========================================
+# GENDER-AWARE CANDIDATE SELECTION
+# ==========================================
+
+def prepare_candidates(
+    question,
+    products,
+    preferences,
+    outfit_request=False
+):
+
+    selected = select_preferred_candidates(
+        question=question,
+        products=products,
+        preferences=preferences,
+        outfit_request=outfit_request
+    )
+
+    print("Retrieved candidates:", len(products))
+    print("Preferred candidates:", len(selected))
+
+    for product in selected:
+
+        print(
+            "Eligible:",
+            product.get("name"),
+            "|",
+            product.get("genderLabel")
+        )
+
+    return selected
 
 
 # ==========================================
@@ -299,8 +409,6 @@ def finish_background_task(task):
 
     _background_tasks.discard(task)
 
-    # Consume exceptions from tasks that completed
-    # after the customer received a fallback.
     if not task.cancelled():
 
         task.exception()
@@ -310,6 +418,21 @@ async def generate_with_deadline(
     question,
     products
 ):
+
+    if (
+        len(_background_tasks)
+        >= MAX_CONCURRENT_AI_REQUESTS
+    ):
+
+        print(
+            "Gemini capacity reached. "
+            "Using catalog fallback."
+        )
+
+        return fallback_response(
+            products,
+            question
+        )
 
     task = asyncio.create_task(
         run_gemini(question, products)
@@ -331,8 +454,7 @@ async def generate_with_deadline(
     except asyncio.TimeoutError:
 
         print(
-            "Gemini exceeded the customer "
-            "response deadline."
+            "Gemini exceeded response deadline."
         )
 
         return fallback_response(
@@ -365,28 +487,132 @@ def select_recommended_products(
         product_id = str(product_id)
 
         if product_id in seen:
-
             continue
 
         product = product_map.get(product_id)
 
         if product is None:
-
             continue
 
         results.append(product)
-
         seen.add(product_id)
 
         if len(results) >= MAX_RECOMMENDATIONS:
-
             break
 
     return results
 
 
 # ==========================================
-# HOME
+# FINAL OUTFIT BUDGET VALIDATION
+# ==========================================
+
+def validate_final_outfit(products, preferences):
+
+    if not products:
+        return False, None
+
+    total = sum(
+        (
+            Decimal(str(product["price"]))
+            for product in products
+        ),
+        Decimal("0")
+    )
+
+    maximum = preferences.get("max_price")
+    minimum = preferences.get("min_price")
+
+    if (
+        maximum is not None
+        and total > Decimal(str(maximum))
+    ):
+
+        return False, None
+
+    if (
+        minimum is not None
+        and total < Decimal(str(minimum))
+    ):
+
+        return False, None
+
+    return True, float(total)
+
+
+# ==========================================
+# INSTANT CONVERSATIONAL RESPONSES
+# ==========================================
+
+def get_quick_response(question):
+
+    normalized = " ".join(
+        question.lower().strip(" .!?").split()
+    )
+
+    greetings = {
+        "hi",
+        "hello",
+        "hey",
+        "hey there",
+        "hello there",
+        "good morning",
+        "good afternoon",
+        "good evening"
+    }
+
+    thanks = {
+        "thanks",
+        "thank you",
+        "thank you so much",
+        "thanks a lot"
+    }
+
+    if normalized in greetings:
+
+        return (
+            "Hello! I'm your Wardrobe AI Stylist. "
+            "I can help you discover outfits, "
+            "find clothes within your budget "
+            "and explore our collection. "
+            "What are you shopping for today?"
+        )
+
+    if normalized in thanks:
+
+        return (
+            "You're welcome! I'm happy to help. "
+            "Let me know if you'd like to explore "
+            "another outfit or style."
+        )
+
+    return None
+
+
+# ==========================================
+# NO-MATCH RESPONSE
+# ==========================================
+
+def get_no_match_answer(question):
+
+    if "unisex" in question.lower():
+
+        return (
+            "I couldn't find available products "
+            "matching your requested gender preferences "
+            "and budget. Would you like to explore "
+            "another category or adjust your filters?"
+        )
+
+    return (
+        "I couldn't find matching products among "
+        "our current search results. Would you like "
+        "to explore another style, category or budget?"
+    )
+
+
+# ==========================================
+# HOME AND HEALTH
 # ==========================================
 
 @app.get("/")
@@ -395,13 +621,9 @@ def home():
     return {
         "message": "Welcome to Wardrobe AI",
         "status": "running",
-        "version": "2.0.0"
+        "version": VERSION
     }
 
-
-# ==========================================
-# HEALTH CHECK
-# ==========================================
 
 @app.get("/health")
 def health():
@@ -409,13 +631,19 @@ def health():
     return {
         "status": "healthy",
         "service": "Wardrobe AI",
+        "version": VERSION,
         "shopping_assistant": True,
         "business_assistant": False,
         "rag_enabled": True,
         "caching_enabled": True,
+        "outfit_engine_enabled": True,
+        "gender_ranking_enabled": True,
+        "gender_selection_policy_enabled": True,
         "model_warmup_enabled": True,
         "fallback_enabled": True,
-        "max_recommendations": MAX_RECOMMENDATIONS
+        "quick_responses_enabled": True,
+        "max_recommendations": MAX_RECOMMENDATIONS,
+        "active_ai_requests": len(_background_tasks)
     }
 
 
@@ -436,35 +664,40 @@ async def customer_semantic_search(
 
     started = time.perf_counter()
 
+    question = request.query.strip()
+
     try:
 
-        preferences = resolve_preferences(
-            request
-        )
+        preferences = resolve_preferences(request)
 
         validate_preferences(preferences)
 
-        products, timings = (
-            await retrieve_candidates(
-                request.query.strip(),
-                preferences,
-                limit=5
-            )
+        products, timings = await retrieve_candidates(
+            question,
+            preferences,
+            limit=MAX_CANDIDATES
         )
+
+        ranking_started = time.perf_counter()
+
+        ranked = prepare_candidates(
+            question,
+            products,
+            preferences
+        )
+
+        ranked = ranked[:MAX_RECOMMENDATIONS]
 
         return {
             "success": True,
-            "query": request.query,
+            "query": question,
             "preferences": preferences,
-            "products": products,
-            "count": len(products),
+            "products": ranked,
+            "count": len(ranked),
             "timings": {
                 **timings,
-                "total_ms": round(
-                    (time.perf_counter() - started)
-                    * 1000,
-                    2
-                )
+                "ranking_ms": elapsed_ms(ranking_started),
+                "total_ms": elapsed_ms(started)
             }
         }
 
@@ -486,7 +719,7 @@ async def customer_semantic_search(
 
 
 # ==========================================
-# CUSTOMER RAG SHOPPING ASSISTANT
+# HYBRID SHOPPING ASSISTANT
 # ==========================================
 
 @app.post("/customer/ask")
@@ -506,64 +739,93 @@ async def customer_ask(
 
     try:
 
-        # STEP 1: Understand customer preferences.
-        preferences = resolve_preferences(
-            request
-        )
+        # STEP 1: Understand shopping preferences.
 
-        # Always recommend available products.
+        preferences = resolve_preferences(request)
+
         preferences["in_stock"] = True
 
         validate_preferences(preferences)
 
-        # STEP 2: Retrieve current product candidates.
-        products, timings = (
-            await retrieve_candidates(
-                question,
-                preferences
+        # STEP 2: Instant greetings and thanks.
+
+        quick_answer = get_quick_response(question)
+
+        if quick_answer:
+
+            return create_response(
+                answer=quick_answer,
+                products=[],
+                preferences=preferences,
+                started=started,
+                timings={
+                    "embedding_ms": 0,
+                    "retrieval_ms": 0,
+                    "ranking_ms": 0,
+                    "generation_ms": 0
+                },
+                engine="quick_response",
+                rag_enabled=False
             )
+
+        # STEP 3: Identify outfit requests.
+
+        outfit_request = is_outfit_request(question)
+
+        print(
+            "Shopping request type:",
+            "outfit" if outfit_request else "general"
         )
 
-        # STEP 3: Handle empty retrieval results.
-        if not products:
+        # STEP 4: Retrieve live catalog candidates.
 
-            return {
-                "success": True,
-                "assistant": "Wardrobe AI Stylist",
-                "answer": (
-                    "I couldn't find matching products "
-                    "in our current collection. Would "
-                    "you like to explore another style "
-                    "or adjust your budget?"
-                ),
-                "products": [],
-                "count": 0,
-                "preferences": preferences,
-                "fallback": False,
-                "cache_hit": False,
-                "rag_enabled": True,
-                "recommendation_type": "clarification",
-                "timings": {
-                    **timings,
-                    "generation_ms": 0,
-                    "total_ms": round(
-                        (time.perf_counter() - started)
-                        * 1000,
-                        2
-                    )
-                }
-            }
+        products, timings = await retrieve_candidates(
+            question,
+            preferences,
+            limit=MAX_CANDIDATES,
+            outfit_request=outfit_request
+        )
 
-        # STEP 4: Check response cache.
-        cache_key = create_cache_key(
+        # STEP 5: Enforce gender selection policy.
+
+        ranking_started = time.perf_counter()
+
+        preferred_products = prepare_candidates(
             question,
             products,
+            preferences,
+            outfit_request
+        )
+
+        timings["ranking_ms"] = elapsed_ms(
+            ranking_started
+        )
+
+        if not preferred_products:
+
+            return create_response(
+                answer=get_no_match_answer(question),
+                products=[],
+                preferences=preferences,
+                started=started,
+                timings={
+                    **timings,
+                    "generation_ms": 0
+                },
+                engine="catalog"
+            )
+
+        # STEP 6: Check response cache.
+        # Versioned key prevents old recommendations
+        # from bypassing the new selection policy.
+
+        cache_key = create_cache_key(
+            VERSION + ":" + question,
+            preferred_products,
             preferences
         )
 
-        cached = get_cached_response(
-            cache_key
-        )
+        cached = get_cached_response(cache_key)
 
         if cached is not None:
 
@@ -575,85 +837,177 @@ async def customer_ask(
                 "timings": {
                     **timings,
                     "generation_ms": 0,
-                    "total_ms": round(
-                        (time.perf_counter() - started)
-                        * 1000,
-                        2
-                    )
+                    "total_ms": elapsed_ms(started)
                 }
             }
 
         print("Wardrobe AI cache miss.")
 
-        # STEP 5: Generate AI recommendation.
+        # STEP 7: Select recommendation engine.
+
         generation_started = time.perf_counter()
 
-        recommendation = (
-            await generate_with_deadline(
+        recommendation = None
+        engine = "gemini_rag"
+
+        parsed = parse_query(question)
+
+        matching_preferences = all(
+            preferences.get(key) == parsed.get(key)
+            for key in [
+                "category",
+                "gender",
+                "min_price",
+                "max_price"
+            ]
+        )
+
+        if outfit_request and matching_preferences:
+
+            print("Using local outfit engine.")
+
+            # Use gender-aware scores for outfit
+            # ranking while preserving original
+            # product data for the response.
+
+            outfit_candidates = [
+                {
+                    **product,
+                    "score": product.get(
+                        "rankingScore",
+                        product.get("score", 0)
+                    )
+                }
+                for product in preferred_products
+            ]
+
+            recommendation = await asyncio.to_thread(
+                generate_outfit_response,
                 question,
-                products
+                outfit_candidates
             )
+
+            engine = "local_outfit"
+
+        if recommendation is None:
+
+            recommendation = await generate_with_deadline(
+                question,
+                preferred_products
+            )
+
+            engine = (
+                "catalog_fallback"
+                if recommendation.get("fallback")
+                else "gemini_rag"
+            )
+
+        timings["generation_ms"] = elapsed_ms(
+            generation_started
         )
 
-        generation_time = (
-            time.perf_counter()
-            - generation_started
-        )
+        # STEP 8: Select cards only from eligible
+        # products, never the original unfiltered pool.
 
-        # STEP 6: Select only recommended products.
+        selected_ids = list(dict.fromkeys(
+            str(product_id)
+            for product_id in recommendation.get(
+                "product_ids",
+                []
+            )
+        ))
+
         recommended_products = (
             select_recommended_products(
-                products,
-                recommendation.get(
-                    "product_ids",
-                    []
-                )
+                preferred_products,
+                selected_ids
             )
         )
 
-        # STEP 7: Prepare final response.
-        result = {
-            "success": True,
-            "assistant": "Wardrobe AI Stylist",
-            "answer": recommendation["answer"],
-            "products": recommended_products,
-            "count": len(recommended_products),
-            "preferences": preferences,
-            "fallback": recommendation.get(
+        recommendation_type = recommendation.get(
+            "recommendation_type",
+            "alternatives"
+        )
+
+        total_price = None
+
+        # STEP 9: Reject inconsistent product selections.
+
+        if len(recommended_products) != len(selected_ids):
+
+            recommendation = {
+                "answer": (
+                    "I couldn't verify all the suggested "
+                    "products against your preferences. "
+                    "Would you like to try a more "
+                    "specific shopping request?"
+                ),
+                "product_ids": [],
+                "fallback": False
+            }
+
+            recommended_products = []
+            recommendation_type = "clarification"
+
+        # STEP 10: Verify complete outfit price.
+
+        if recommendation_type == "outfit":
+
+            valid, total_price = validate_final_outfit(
+                recommended_products,
+                preferences
+            )
+
+            if not valid:
+
+                recommendation = {
+                    "answer": (
+                        "I couldn't verify a complete "
+                        "outfit within your requested "
+                        "budget. Would you like to adjust "
+                        "your budget or explore individual "
+                        "garments?"
+                    ),
+                    "product_ids": [],
+                    "fallback": False
+                }
+
+                recommended_products = []
+                recommendation_type = "clarification"
+                total_price = None
+
+        # STEP 11: Prepare response.
+
+        result = create_response(
+            answer=recommendation["answer"],
+            products=recommended_products,
+            preferences=preferences,
+            started=started,
+            timings=timings,
+            engine=engine,
+            fallback=recommendation.get(
                 "fallback",
                 False
             ),
-            "recommendation_type": recommendation.get(
-                "recommendation_type",
-                "alternatives"
-            ),
-            "total_price": recommendation.get(
-                "total_price"
-            ),
-            "rag_enabled": True,
-            "cache_hit": False,
-            "timings": {
-                **timings,
-                "generation_ms": round(
-                    generation_time * 1000,
-                    2
-                ),
-                "total_ms": round(
-                    (time.perf_counter() - started)
-                    * 1000,
-                    2
-                )
-            }
-        }
+            recommendation_type=recommendation_type,
+            total_price=total_price
+        )
 
-        # STEP 8: Cache only successful,
-        # non-fallback recommendations.
+        # STEP 12: Cache successful recommendations.
+
         if not result["fallback"]:
 
             save_cached_response(
                 cache_key,
                 result
             )
+
+        print("Recommendation engine:", engine)
+
+        print(
+            "Selected products:",
+            len(recommended_products)
+        )
 
         print(
             "Wardrobe AI response:",
@@ -670,7 +1024,8 @@ async def customer_ask(
 
         print(
             "Customer RAG error:",
-            type(error).__name__
+            type(error).__name__,
+            str(error)
         )
 
         return error_response(
@@ -681,11 +1036,13 @@ async def customer_ask(
 
 
 # ==========================================
-# CUSTOMER CHAT COMPATIBILITY ENDPOINT
+# CUSTOMER CHAT COMPATIBILITY
 # ==========================================
 
 @app.post("/customer/chat")
-async def customer_chat(request: ChatRequest):
+async def customer_chat(
+    request: ChatRequest
+):
 
     return await customer_ask(
         ProductSearchRequest(
@@ -700,7 +1057,9 @@ async def customer_chat(request: ChatRequest):
 # ==========================================
 
 @app.post("/business/chat")
-async def business_chat(request: ChatRequest):
+async def business_chat(
+    request: ChatRequest
+):
 
     return JSONResponse(
         status_code=501,
