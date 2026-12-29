@@ -1,3 +1,4 @@
+
 import express from "express";
 import dotenv from "dotenv";
 import cookieParser from "cookie-parser";
@@ -15,45 +16,113 @@ import wishlistRoutes from "./routes/wishlist.route.js";
 import userRoutes from "./routes/user.route.js";
 import categoryRoutes from "./routes/category.route.js";
 
+import aiRoutes from "./routes/ai.route.js";
+
 import { connectDB } from "./lib/db.js";
+
 
 dotenv.config();
 
+
 const app = express();
+
 const PORT = process.env.PORT || 5000;
 
+
 app.use(
-	cors({
-		origin: "http://localhost:5173",
-		credentials: true,
-	})
+    cors({
+        origin: "http://localhost:5173",
+        credentials: true,
+    })
 );
+
 
 const __dirname = path.resolve();
 
-app.use(express.json({ limit: "10mb" }));
+
+app.use(
+    express.json({
+        limit: "10mb"
+    })
+);
+
 app.use(cookieParser());
 
+
+// ==========================================
+// EXISTING APPLICATION ROUTES
+// ==========================================
+
 app.use("/api/auth", authRoutes);
+
 app.use("/api/products", productRoutes);
+
 app.use("/api/cart", cartRoutes);
+
 app.use("/api/coupons", couponRoutes);
+
 app.use("/api/payments", paymentRoutes);
+
 app.use("/api/analytics", analyticsRoutes);
+
 app.use("/api/orders", orderRoutes);
+
 app.use("/api/wishlist", wishlistRoutes);
+
 app.use("/api/users", userRoutes);
+
 app.use("/api/categories", categoryRoutes);
 
-if (process.env.NODE_ENV === "production") {
-	app.use(express.static(path.join(__dirname, "/frontend/dist")));
 
-	app.get("*", (req, res) => {
-		res.sendFile(path.resolve(__dirname, "frontend", "dist", "index.html"));
-	});
+// ==========================================
+// WARDROBE AI ROUTES
+// ==========================================
+
+app.use("/api/ai", aiRoutes);
+
+
+// ==========================================
+// PRODUCTION FRONTEND
+// ==========================================
+
+if (process.env.NODE_ENV === "production") {
+
+    app.use(
+        express.static(
+            path.join(__dirname, "/frontend/dist")
+        )
+    );
+
+    app.get("*", (req, res) => {
+
+        res.sendFile(
+            path.resolve(
+                __dirname,
+                "frontend",
+                "dist",
+                "index.html"
+            )
+        );
+
+    });
+
 }
 
+
+// ==========================================
+// START SERVER
+// ==========================================
+
 app.listen(PORT, () => {
-	console.log("Server is running on http://localhost:" + PORT);
-	connectDB();
+
+    console.log(
+        "Server is running on http://localhost:" + PORT
+    );
+
+    console.log(
+        "Wardrobe AI API available at /api/ai"
+    );
+
+    connectDB();
+
 });
