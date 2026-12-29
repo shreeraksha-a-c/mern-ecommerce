@@ -18,6 +18,9 @@ import categoryRoutes from "./routes/category.route.js";
 
 import aiRoutes from "./routes/ai.route.js";
 
+import aiConversationRoutes
+    from "./routes/aiConversation.route.js";
+
 import { connectDB } from "./lib/db.js";
 
 
@@ -28,17 +31,19 @@ const app = express();
 
 const PORT = process.env.PORT || 5000;
 
+const __dirname = path.resolve();
+
+
+// ==========================================
+// MIDDLEWARE
+// ==========================================
 
 app.use(
     cors({
         origin: "http://localhost:5173",
-        credentials: true,
+        credentials: true
     })
 );
-
-
-const __dirname = path.resolve();
-
 
 app.use(
     express.json({
@@ -75,10 +80,20 @@ app.use("/api/categories", categoryRoutes);
 
 
 // ==========================================
-// WARDROBE AI ROUTES
+// PUBLIC AI SHOPPING ASSISTANT
 // ==========================================
 
 app.use("/api/ai", aiRoutes);
+
+
+// ==========================================
+// PRIVATE CUSTOMER AI HISTORY
+// ==========================================
+
+app.use(
+    "/api/ai/conversations",
+    aiConversationRoutes
+);
 
 
 // ==========================================
@@ -121,6 +136,11 @@ app.listen(PORT, () => {
 
     console.log(
         "Wardrobe AI API available at /api/ai"
+    );
+
+    console.log(
+        "Private AI history API available at " +
+        "/api/ai/conversations"
     );
 
     connectDB();

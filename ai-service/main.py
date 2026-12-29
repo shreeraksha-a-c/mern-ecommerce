@@ -22,7 +22,8 @@ from gemini_service import (
     is_outfit_request
 )
 
-from outfit_engine import generate_outfit_response
+from outfit_engine import generate_outfit_response, build_outfits
+from conversation_context import resolve_conversation, is_small_talk, requests_reset, build_search_query
 
 from recommendation_ranker import (
     select_preferred_candidates,
@@ -40,7 +41,7 @@ from response_cache import (
 # CONFIGURATION
 # ==========================================
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 
 MAX_CANDIDATES = 20
 MAX_RECOMMENDATIONS = 5
@@ -62,7 +63,7 @@ _background_tasks = set()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
-    print("Starting Wardrobe AI Service...")
+    print("Starting Wardrobe's AI Service...")
 
     started = time.perf_counter()
 
@@ -82,17 +83,17 @@ async def lifespan(app: FastAPI):
     print("Response cache ready.")
 
     print(
-        f"Wardrobe AI ready in "
+        f"Wardrobe's AI ready in "
         f"{time.perf_counter() - started:.3f}s"
     )
 
     yield
 
-    print("Wardrobe AI Service shutting down.")
+    print("Wardrobe's AI Service shutting down.")
 
 
 app = FastAPI(
-    title="Wardrobe AI Service",
+    title="Wardrobe's AI Service",
     description=(
         "Hybrid RAG shopping assistant with "
         "gender-aware recommendations and "
@@ -139,6 +140,11 @@ class ProductSearchRequest(BaseModel):
     )
 
     in_stock: bool = True
+    history: list[dict] = Field(default_factory=list, max_length=8)
+    previous_products: list[dict] = Field(default_factory=list, max_length=5)
+    previous_total: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    context: dict = Field(default_factory=dict)
+    private_session: bool = False
 
 
 # ==========================================
@@ -181,7 +187,7 @@ def create_response(
 
     return {
         "success": True,
-        "assistant": "Wardrobe AI Stylist",
+        "assistant": "Wardrobe's AI Stylist",
         "answer": answer,
         "products": products,
         "count": len(products),
@@ -343,7 +349,7 @@ async def retrieve_candidates(
     products = await asyncio.to_thread(
         semantic_search,
         query_vector=query_vector,
-        category=preferences.get("category"),
+        category=None if outfit_request else preferences.get("category"),
         gender=preferences.get("gender"),
         min_price=min_price,
         max_price=preferences.get("max_price"),
@@ -571,7 +577,7 @@ def get_quick_response(question):
     if normalized in greetings:
 
         return (
-            "Hello! I'm your Wardrobe AI Stylist. "
+            "Hello! I'm your Wardrobe's AI Stylist. "
             "I can help you discover outfits, "
             "find clothes within your budget "
             "and explore our collection. "
@@ -619,7 +625,7 @@ def get_no_match_answer(question):
 def home():
 
     return {
-        "message": "Welcome to Wardrobe AI",
+        "message": "Welcome to Wardrobe's AI",
         "status": "running",
         "version": VERSION
     }
@@ -630,7 +636,7 @@ def health():
 
     return {
         "status": "healthy",
-        "service": "Wardrobe AI",
+        "service": "Wardrobe's AI",
         "version": VERSION,
         "shopping_assistant": True,
         "business_assistant": False,
@@ -638,6 +644,7 @@ def health():
         "caching_enabled": True,
         "outfit_engine_enabled": True,
         "gender_ranking_enabled": True,
+        "conversation_memory_enabled": True,
         "gender_selection_policy_enabled": True,
         "model_warmup_enabled": True,
         "fallback_enabled": True,
@@ -722,8 +729,7 @@ async def customer_semantic_search(
 # HYBRID SHOPPING ASSISTANT
 # ==========================================
 
-@app.post("/customer/ask")
-async def customer_ask(
+async def shopping_pipeline(
     request: ProductSearchRequest
 ):
 
@@ -797,6 +803,10 @@ async def customer_ask(
             outfit_request
         )
 
+        excluded = {str(x.get("productId")) for x in request.previous_products if x.get("productId")}
+        if excluded and not outfit_request:
+            preferred_products = [x for x in preferred_products if str(x.get("productId")) not in excluded]
+
         timings["ranking_ms"] = elapsed_ms(
             ranking_started
         )
@@ -825,11 +835,11 @@ async def customer_ask(
             preferences
         )
 
-        cached = get_cached_response(cache_key)
+        cached = None if request.private_session else get_cached_response(cache_key)
 
         if cached is not None:
 
-            print("Wardrobe AI cache hit.")
+            print("Wardrobe's AI cache hit.")
 
             return {
                 **cached,
@@ -841,7 +851,7 @@ async def customer_ask(
                 }
             }
 
-        print("Wardrobe AI cache miss.")
+        print("Wardrobe's AI cache miss.")
 
         # STEP 7: Select recommendation engine.
 
@@ -881,11 +891,15 @@ async def customer_ask(
                 for product in preferred_products
             ]
 
-            recommendation = await asyncio.to_thread(
-                generate_outfit_response,
-                question,
-                outfit_candidates
-            )
+            if excluded:
+                outfits = await asyncio.to_thread(build_outfits, question, outfit_candidates)
+                other = next((o for o in outfits if set(o["product_ids"]) != excluded), None)
+                if other:
+                    recommendation = {"answer": "Here is another outfit:\n" + "\n".join(f"{x['name']} — ₹{x['price']:,.2f}" for x in other["products"]) + f"\nTotal: ₹{other['total_price']:,.2f}", "product_ids": other["product_ids"], "recommendation_type": "outfit"}
+                else:
+                    recommendation = {"answer": "I couldn't find a different complete outfit within your preferences.", "product_ids": [], "recommendation_type": "clarification"}
+            else:
+                recommendation = await asyncio.to_thread(generate_outfit_response, question, outfit_candidates)
 
             engine = "local_outfit"
 
@@ -995,7 +1009,7 @@ async def customer_ask(
 
         # STEP 12: Cache successful recommendations.
 
-        if not result["fallback"]:
+        if not result["fallback"] and not request.private_session:
 
             save_cached_response(
                 cache_key,
@@ -1010,7 +1024,7 @@ async def customer_ask(
         )
 
         print(
-            "Wardrobe AI response:",
+            "Wardrobe's AI response:",
             result["timings"]
         )
 
@@ -1033,6 +1047,41 @@ async def customer_ask(
             "right now. Please try again shortly.",
             status_code=502
         )
+
+
+@app.post("/customer/ask")
+async def customer_ask(request: ProductSearchRequest):
+    started = time.perf_counter()
+    question = (request.query or "").strip()
+    if not question:
+        return error_response("Please enter a question.")
+    history = request.history
+    prior = request.context.get("query")
+    if isinstance(prior, str) and prior.strip():
+        history = [{"role": "user", "text": prior[:1000]}]
+    if is_small_talk(question) or get_quick_response(question):
+        result = create_response(get_quick_response(question) or "Happy to help! What would you like to explore?", [], {}, started, engine="quick_response", rag_enabled=False)
+        result["context"] = {"query": prior[:1000]} if isinstance(prior, str) else {}
+        return result
+    if requests_reset(question):
+        result = create_response("Sure! What would you like to shop for next?", [], {}, started, engine="quick_response", rag_enabled=False)
+        result["context"] = {}
+        return result
+    resolved = resolve_conversation(question, history, request.previous_products, request.previous_total)
+    if resolved["clarification"]:
+        result = create_response(resolved["clarification"], [], resolved["preferences"], started, engine="quick_response", rag_enabled=False)
+        result["context"] = {"query": prior[:1000]} if isinstance(prior, str) else {}
+        return result
+    effective = resolved["query"]
+    prefs = resolved["preferences"]
+    updates = {"query": effective, "private_session": True, "previous_products": [x for x in request.previous_products if str(x.get("productId")) in resolved["exclude_product_ids"]]}
+    if resolved["follow_up"]:
+        updates.update({k: prefs.get(k) for k in ("gender", "category", "min_price", "max_price")})
+    result = await shopping_pipeline(request.model_copy(update=updates))
+    if isinstance(result, dict):
+        result["context"] = {"query": effective[:1000]}
+        result["follow_up"] = resolved["follow_up"]
+    return result
 
 
 # ==========================================
@@ -1065,7 +1114,7 @@ async def business_chat(
         status_code=501,
         content={
             "success": False,
-            "assistant": "Wardrobe AI Business Analyst",
+            "assistant": "Wardrobe's AI Business Analyst",
             "message": (
                 "Business assistant integration "
                 "is not yet available."

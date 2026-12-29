@@ -15,7 +15,7 @@ import {
     ArrowUpRight,
     Square,
     Copy,
-    Check
+    Check, History, Trash2
 } from "lucide-react";
 
 import { Link } from "react-router-dom";
@@ -83,7 +83,7 @@ const getGenderLabel = (product) => {
 // PRODUCT CARD
 // ==========================================
 
-const ProductCard = ({ product, onNavigate }) => {
+const ProductCard = ({ product, onNavigate, historical }) => {
 
     const [imageFailed, setImageFailed] =
         useState(false);
@@ -155,9 +155,7 @@ const ProductCard = ({ product, onNavigate }) => {
                         ? "text-green-600"
                         : "text-gray-500"}
                 `}>
-                    {product.stock > 0
-                        ? "In stock"
-                        : "Out of stock"}
+                    {historical ? "Saved snapshot · Check current availability" : product.stock > 0 ? "In stock" : "Out of stock"}
                 </p>
 
             </div>
@@ -178,6 +176,14 @@ const ProductCard = ({ product, onNavigate }) => {
 
 const AIShoppingChat = ({ user }) => {
 
+    const [conversationId, setConversationId] = useState(null);
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const [savedChats, setSavedChats] = useState([]);
+    const [historyError, setHistoryError] = useState("");
+    const [historyBusy, setHistoryBusy] = useState(false);
+    const contextRef = useRef({});
+    const historyRequest = useRef(null);
+    const historyVersion = useRef(0);
     const [isOpen, setIsOpen] = useState(false);
 
     const [question, setQuestion] = useState("");
@@ -214,6 +220,8 @@ const AIShoppingChat = ({ user }) => {
             requestVersionRef.current += 1;
 
             requestRef.current?.abort();
+            historyRequest.current?.abort();
+            historyVersion.current += 1;
 
             clearTimeout(copyTimerRef.current);
 
@@ -354,6 +362,7 @@ const AIShoppingChat = ({ user }) => {
     const stopGeneration = () => {
 
         cancelRequest();
+        if (user) { setConversationId(null); contextRef.current = {}; setMessages([createWelcomeMessage()]); return; }
 
         setMessages(previous => [
             ...previous,
@@ -374,6 +383,13 @@ const AIShoppingChat = ({ user }) => {
     // ======================================
 
     const startNewChat = () => {
+        historyRequest.current?.abort();
+        historyVersion.current += 1;
+        setHistoryBusy(false);
+        setHistoryOpen(false);
+        setHistoryError("");
+        setConversationId(null);
+        contextRef.current = {};
 
         cancelRequest();
 
@@ -430,7 +446,7 @@ const AIShoppingChat = ({ user }) => {
         if (
             !userQuestion ||
             userQuestion.length > 1000 ||
-            busyRef.current
+            busyRef.current || historyBusy || historyOpen
         ) {
             return;
         }
@@ -457,17 +473,26 @@ const AIShoppingChat = ({ user }) => {
 
         try {
 
-            const response = await axios.post(
-                "/ai/customer/ask",
-                {
-                    query: userQuestion,
-                    in_stock: true
-                },
-                {
-                    signal: controller.signal,
-                    timeout: 18000
+            let response;
+            const options = {signal: controller.signal, timeout: 18000};
+            if (user) {
+                let id = conversationId;
+                if (!id) {
+                    const created = await axios.post("/ai/conversations", {}, options);
+                    if (controller.signal.aborted || requestVersion !== requestVersionRef.current) return;
+                    id = created.data.conversation._id;
+                    setConversationId(id);
                 }
-            );
+                response = await axios.post(`/ai/conversations/${id}/messages`, {query:userQuestion}, options);
+            } else {
+                const prior = [...messages].reverse().find(m => m.role === "assistant" && m.products?.length);
+                response = await axios.post("/ai/customer/ask", {
+                    query:userQuestion, in_stock:true,
+                    history:messages.slice(1).filter(m=>!m.error).slice(-8).map(m=>({role:m.role,text:m.text})),
+                    previous_products:prior?.products || [], previous_total:prior?.totalPrice ?? null,
+                    context:contextRef.current
+                }, options);
+            }
 
             if (
                 controller.signal.aborted ||
@@ -486,7 +511,10 @@ const AIShoppingChat = ({ user }) => {
                 throw new Error("Invalid AI response.");
             }
 
-            setMessages(previous => [
+            contextRef.current = data.context || {};
+            if (user && data.conversation?.messages) {
+                setMessages([createWelcomeMessage(), ...data.conversation.messages]);
+            } else setMessages(previous => [
                 ...previous,
                 {
                     role: "assistant",
@@ -571,6 +599,38 @@ const AIShoppingChat = ({ user }) => {
     };
 
 
+    const historyAction = async (action, id) => {
+        if (!user || busyRef.current || historyBusy) return;
+        historyRequest.current?.abort();
+        const controller = new AbortController();
+        historyRequest.current = controller;
+        const version = ++historyVersion.current;
+        const options = {signal:controller.signal,timeout:10000};
+        const current = () => !controller.signal.aborted && version === historyVersion.current;
+        setHistoryBusy(true);
+        setHistoryError("");
+        try {
+            if (action === "open") {
+                const {data} = await axios.get(`/ai/conversations/${id}`,options);
+                if (!current()) return;
+                setConversationId(id);
+                setMessages([createWelcomeMessage(), ...data.conversation.messages.map(m=>({...m,historical:true}))]);
+                setQuestion("");
+                setHistoryOpen(false);
+            } else {
+                if (action === "delete") {
+                    await axios.delete(`/ai/conversations/${id}`,options);
+                    if (!current()) return;
+                    if (id === conversationId) {setConversationId(null);setMessages([createWelcomeMessage()]);setQuestion("");}
+                }
+                const {data} = await axios.get("/ai/conversations",options);
+                if (current()) setSavedChats(data.conversations || []);
+            }
+        } catch(error) {
+            if (current()) setHistoryError(error.response?.data?.message || "Unable to load saved chats.");
+        } finally { if (current()) setHistoryBusy(false); }
+    };
+
     const handleSubmit = (event) => {
 
         event.preventDefault();
@@ -619,7 +679,7 @@ const AIShoppingChat = ({ user }) => {
             {isOpen && (
 
                 <section
-                    aria-label="Wardrobe AI Stylist"
+                    aria-label="Wardrobe's AI Stylist"
                     className="
                         fixed bottom-24 right-4 z-50
                         flex h-[600px] w-[400px]
@@ -651,7 +711,7 @@ const AIShoppingChat = ({ user }) => {
                             <div>
 
                                 <h3 className="font-semibold">
-                                    Wardrobe AI Stylist
+                                    Wardrobe's AI Stylist
                                 </h3>
 
                                 <p className="
@@ -668,6 +728,7 @@ const AIShoppingChat = ({ user }) => {
                             flex items-center gap-2
                         ">
 
+                            {user && <button type="button" title="Chat history" aria-label="Chat history" disabled={loading || historyBusy} onClick={()=>{setHistoryOpen(!historyOpen);if(!historyOpen) historyAction("list");}} className="rounded-lg p-1.5 hover:bg-white/20 disabled:opacity-50"><History size={21}/></button>}
                             <button
                                 type="button"
                                 onClick={startNewChat}
@@ -712,12 +773,23 @@ const AIShoppingChat = ({ user }) => {
                         " />
 
                         {user
-                            ? "Personal shopping session"
+                            ? "Personal session · Automatically saved"
                             : "Guest mode · Temporary chat"}
 
                     </div>
 
 
+                    {historyOpen && <div className="min-h-0 flex-1 overflow-y-auto p-4 bg-gray-50">
+                        <h3 className="font-semibold mb-3">Your saved conversations</h3>
+                        {historyBusy && <p>Loading...</p>}
+                        {historyError && <p role="alert" className="text-red-600">{historyError}</p>}
+                        {!historyBusy && !savedChats.length && <p>No saved conversations yet.</p>}
+                        {savedChats.map(chat=><div key={chat._id} className="flex items-center gap-2 border-b py-3">
+                            <button type="button" disabled={historyBusy} className="flex-1 text-left text-sm" onClick={()=>historyAction("open",chat._id)}>{chat.title}</button>
+                            <button type="button" disabled={historyBusy} aria-label="Delete conversation" onClick={()=>{if(window.confirm("Delete this saved conversation?")) historyAction("delete",chat._id);}}><Trash2 size={17}/></button>
+                        </div>)}
+                    </div>}
+                    {!historyOpen && <>
                     {/* MESSAGE AREA */}
 
                     <div
@@ -785,6 +857,7 @@ const AIShoppingChat = ({ user }) => {
                                                 <ProductCard
                                                     key={product.productId}
                                                     product={product}
+                                                    historical={message.historical}
                                                     onNavigate={() =>
                                                         setIsOpen(false)
                                                     }
@@ -1007,6 +1080,7 @@ const AIShoppingChat = ({ user }) => {
                     </form>
 
 
+                    </>}
                     {/* FOOTER */}
 
                     <div className="

@@ -1,7 +1,9 @@
 
 const getAIServiceURL = () =>
-    (process.env.AI_SERVICE_URL || "http://127.0.0.1:8000")
-        .replace(/\/+$/, "");
+    (
+        process.env.AI_SERVICE_URL ||
+        "http://127.0.0.1:8000"
+    ).replace(/\/+$/, "");
 
 
 // ==========================================
@@ -10,94 +12,206 @@ const getAIServiceURL = () =>
 
 export const askCustomerAI = async (req, res) => {
 
-    const started = Date.now();
+    const {
+        query,
+        category,
+        gender,
+        min_price,
+        max_price,
+        history = [],
+        previous_products = [],
+        previous_total = null,
+        context = {}
+    } = req.body || {};
 
-    try {
 
-        const {
-            query,
-            category,
-            gender,
-            min_price,
-            max_price
-        } = req.body || {};
+    // ======================================
+    // ERROR RESPONSE HELPER
+    // ======================================
 
-        // Validate customer input.
-        if (
-            typeof query !== "string" ||
-            !query.trim() ||
-            query.length > 1000
-        ) {
+    const fail = (status, message) => {
 
-            return res.status(400).json({
-                success: false,
-                message: "Please enter a valid shopping question.",
-                products: []
-            });
+        return res.status(status).json({
+            success: false,
+            message,
+            products: []
+        });
 
-        }
+    };
 
-        // Validate price filters.
-        for (const price of [min_price, max_price]) {
 
-            if (
+    // ======================================
+    // VALIDATE CUSTOMER QUESTION
+    // ======================================
+
+    if (
+        typeof query !== "string" ||
+        !query.trim() ||
+        query.length > 1000
+    ) {
+
+        return fail(
+            400,
+            "Please enter a valid shopping question."
+        );
+
+    }
+
+
+    // ======================================
+    // VALIDATE BUDGET FILTERS
+    // ======================================
+
+    if (
+        [min_price, max_price, previous_total].some(
+            price =>
                 price != null &&
                 (
                     typeof price !== "number" ||
                     !Number.isFinite(price) ||
                     price < 0
                 )
-            ) {
+        )
+    ) {
 
-                return res.status(400).json({
-                    success: false,
-                    message: "Please enter a valid budget.",
-                    products: []
-                });
+        return fail(
+            400,
+            "Invalid budget."
+        );
 
-            }
+    }
 
-        }
+    if (
+        min_price != null &&
+        max_price != null &&
+        min_price > max_price
+    ) {
 
-        if (
-            min_price != null &&
-            max_price != null &&
-            min_price > max_price
-        ) {
+        return fail(
+            400,
+            "Minimum price cannot exceed maximum price."
+        );
 
-            return res.status(400).json({
-                success: false,
-                message: "Minimum price cannot exceed maximum price.",
-                products: []
-            });
+    }
 
-        }
 
-        // Validate optional text filters.
-        for (const value of [category, gender]) {
+    // ======================================
+    // VALIDATE SHOPPING FILTERS
+    // ======================================
 
-            if (
+    if (
+        [category, gender].some(
+            value =>
                 value != null &&
                 (
                     typeof value !== "string" ||
                     value.length > 100
                 )
-            ) {
+        )
+    ) {
 
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid shopping filter.",
-                    products: []
-                });
+        return fail(
+            400,
+            "Invalid shopping filter."
+        );
 
+    }
+
+
+    // ======================================
+    // VALIDATE CONVERSATION CONTEXT
+    // ======================================
+
+    if (
+        !Array.isArray(history) ||
+        !Array.isArray(previous_products)
+    ) {
+
+        return fail(
+            400,
+            "Invalid conversation context."
+        );
+
+    }
+
+
+    // ======================================
+    // SANITIZE CONVERSATION HISTORY
+    // ======================================
+
+    // Forward only the eight most recent messages.
+    // Limit message length to control processing time.
+
+    const safeHistory = history
+        .slice(-8)
+        .filter(message =>
+
+            message &&
+            ["user", "assistant"].includes(message.role) &&
+            typeof message.text === "string"
+
+        )
+        .map(message => ({
+
+            role: message.role,
+
+            text: message.text.slice(0, 1000)
+
+        }));
+
+
+    // ======================================
+    // SANITIZE PREVIOUS RECOMMENDATIONS
+    // ======================================
+
+    // Previous product information is used to
+    // understand cheaper and alternative requests.
+
+    const safeProducts = previous_products
+        .slice(0, 5)
+        .filter(product =>
+
+            product &&
+            typeof product.productId === "string" &&
+            product.productId.length <= 100 &&
+            typeof product.price === "number" &&
+            Number.isFinite(product.price) &&
+            product.price >= 0
+
+        )
+        .map(product => ({
+
+            productId: product.productId,
+
+            price: product.price
+
+        }));
+
+
+    // ======================================
+    // SANITIZE SHOPPING CONTEXT
+    // ======================================
+
+    const safeContext =
+        typeof context?.query === "string"
+            ? {
+                query: context.query.slice(0, 1000)
             }
+            : {};
 
-        }
 
-        // Forward the question to FastAPI.
+    // ======================================
+    // FORWARD REQUEST TO FASTAPI
+    // ======================================
+
+    try {
+
         const response = await fetch(
+
             `${getAIServiceURL()}/customer/ask`,
+
             {
+
                 method: "POST",
 
                 headers: {
@@ -105,99 +219,95 @@ export const askCustomerAI = async (req, res) => {
                 },
 
                 body: JSON.stringify({
+
                     query: query.trim(),
+
                     category,
+
                     gender,
+
                     min_price,
+
                     max_price,
-                    in_stock: true
+
+                    in_stock: true,
+
+                    history: safeHistory,
+
+                    previous_products: safeProducts,
+
+                    previous_total,
+
+                    context: safeContext,
+
+                    // Prevent conversational responses
+                    // from entering the shared cache.
+                    private_session: true
+
                 }),
 
                 signal: AbortSignal.timeout(15000)
+
             }
+
         );
+
+
+        // ==================================
+        // PROCESS FASTAPI RESPONSE
+        // ==================================
 
         const data = await response.json();
 
-        // Handle Python service errors.
-        if (!response.ok || !data.success) {
+        if (
+            !response.ok ||
+            !data.success ||
+            typeof data.answer !== "string"
+        ) {
 
-            return res.status(
-                response.status === 400 ? 400 :
-                response.status === 429 ? 429 :
-                response.status === 503 ? 503 : 502
-            ).json({
+            return fail(
 
-                success: false,
+                [400, 429, 503].includes(response.status)
+                    ? response.status
+                    : 502,
 
-                message:
-                    data.message ||
-                    "Wardrobe AI is temporarily unavailable.",
+                typeof data.message === "string"
+                    ? data.message
+                    : "Wardrobe AI is temporarily unavailable."
 
-                products: []
-
-            });
+            );
 
         }
 
-        console.log(
-            `Wardrobe AI response completed in ${
-                Date.now() - started
-            }ms`
-        );
 
-        return res.status(200).json({
+        // ==================================
+        // RETURN SHOPPING RECOMMENDATION
+        // ==================================
 
-            success: true,
+        return res.json(data);
 
-            assistant: "Wardrobe AI Stylist",
-
-            answer: data.answer,
-
-            products: data.products || [],
-
-            count: data.count || 0,
-
-            fallback: data.fallback || false,
-
-            cache_hit: data.cache_hit || false,
-
-            recommendation_type:
-                data.recommendation_type || "alternatives",
-
-            total_price: data.total_price ?? null,
-
-            preferences: data.preferences || {},
-
-            timings: data.timings || {},
-
-            rag_enabled: data.rag_enabled || false
-
-        });
 
     } catch (error) {
 
-        console.error(
-            "Customer AI proxy error:",
-            error.name,
-            error.message
+
+        // ==================================
+        // HANDLE TIMEOUTS AND SERVICE ERRORS
+        // ==================================
+
+        const timeout = [
+            "TimeoutError",
+            "AbortError"
+        ].includes(error.name);
+
+        return fail(
+
+            timeout ? 504 : 503,
+
+            timeout
+                ? "My styling service is taking longer than usual."
+                : "Wardrobe AI is temporarily unavailable."
+
         );
-
-        const timedOut =
-            error.name === "TimeoutError" ||
-            error.name === "AbortError";
-
-        return res.status(timedOut ? 504 : 503).json({
-
-            success: false,
-
-            message: timedOut
-                ? "My styling service is taking longer than usual. Please try a more specific question."
-                : "Wardrobe AI is temporarily unavailable. Please try again shortly.",
-
-            products: []
-
-        });
 
     }
 
@@ -213,29 +323,32 @@ export const checkAIHealth = async (req, res) => {
     try {
 
         const response = await fetch(
-            `${getAIServiceURL()}/health`,
-            {
-                signal: AbortSignal.timeout(5000)
-            }
-        );
 
-        const data = await response.json();
+            `${getAIServiceURL()}/health`,
+
+            {
+
+                signal: AbortSignal.timeout(5000)
+
+            }
+
+        );
 
         if (!response.ok) {
 
-            return res.status(503).json({
-                success: false,
-                status: "unavailable"
-            });
+            throw new Error("Unavailable");
 
         }
 
-        return res.status(200).json({
+        return res.json({
+
             success: true,
-            ...data
+
+            ...await response.json()
+
         });
 
-    } catch (error) {
+    } catch {
 
         return res.status(503).json({
 
