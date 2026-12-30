@@ -12,6 +12,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from database import client
+
+from sync_worker import (
+    start_product_sync,
+    stop_product_sync,
+    get_sync_status
+)
 from embeddings import create_embedding, warmup_model
 from vector_store import semantic_search
 from query_parser import parse_query
@@ -41,7 +47,7 @@ from response_cache import (
 # CONFIGURATION
 # ==========================================
 
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 
 MAX_CANDIDATES = 20
 MAX_RECOMMENDATIONS = 5
@@ -87,9 +93,18 @@ async def lifespan(app: FastAPI):
         f"{time.perf_counter() - started:.3f}s"
     )
 
-    yield
+    # Start automatic product synchronization.
+    await start_product_sync()
 
-    print("Wardrobe's AI Service shutting down.")
+    try:
+
+        yield
+
+    finally:
+
+        await stop_product_sync()
+
+        print("Wardrobe's AI Service shutting down.")
 
 
 app = FastAPI(
@@ -650,7 +665,11 @@ def health():
         "fallback_enabled": True,
         "quick_responses_enabled": True,
         "max_recommendations": MAX_RECOMMENDATIONS,
-        "active_ai_requests": len(_background_tasks)
+        "active_ai_requests": len(_background_tasks),
+
+        "product_sync_enabled": True,
+
+        "product_sync": get_sync_status()
     }
 
 
